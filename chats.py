@@ -52,3 +52,30 @@ def list_all():
         except (OSError, ValueError, KeyError):
             continue
     return sorted(out, key=lambda c: c["updated"], reverse=True)
+
+
+def search(query):
+    """Chats whose title or messages contain every word of the query, newest first, with a snippet."""
+    words = [w for w in query.lower().split() if w]
+    if not words:
+        return []
+    out = []
+    for f in DIR.glob("*.json") if DIR.exists() else []:
+        try:
+            c = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        texts = [c.get("title", "")] + [t.get("content", "") for t in c.get("turns", [])]
+        whole = "\n".join(texts).lower()
+        if not all(w in whole for w in words):
+            continue
+        snippet = ""
+        for t in texts[1:]:
+            i = t.lower().find(words[0])
+            if i >= 0:
+                start = max(0, i - 40)
+                piece = re.sub(r"[#*_`>|]+", "", t[start:i + 80])
+                snippet = ("…" if start else "") + " ".join(piece.split()) + "…"
+                break
+        out.append({"id": c["id"], "title": c["title"] or "New chat", "updated": c["updated"], "snippet": snippet})
+    return sorted(out, key=lambda c: c["updated"], reverse=True)[:50]

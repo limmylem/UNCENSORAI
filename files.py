@@ -1,5 +1,6 @@
 """Attached files: pulls the text out of PDFs, Word documents and text files, stores it,
 and picks the parts that matter for a question when a file is too long to fit."""
+import base64
 import io
 import re
 import time
@@ -14,6 +15,10 @@ TEXT_TYPES = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".xml", ".htm
 STOP = set("the a an and or of to in on for is are was were be it this that with as at by from what which who how why "
            "does do did can could should would about into than then there their them they you your me my our we "
            "page pages file document say says said tell give".split())
+
+
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+               ".webp": "image/webp", ".bmp": "image/bmp"}
 
 
 class FileError(Exception):
@@ -54,10 +59,24 @@ def extract(name, data):
                 return data.decode(enc), None
             except UnicodeDecodeError:
                 continue
-    raise FileError(f"I can't read {ext or 'this kind of'} files yet. Try PDF, Word (.docx) or a text file.")
+    raise FileError(f"I can't read {ext or 'this kind of'} files yet. Try a PDF, Word (.docx), text file or picture.")
+
+
+def ext_of(name):
+    return ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
 
 
 def save(name, data):
+    ext = ext_of(name)
+    if ext in (".heic", ".heif"):
+        raise FileError("iPhone HEIC photos aren't supported. Open it in Preview and use File > Export as JPEG.")
+    if ext in IMAGE_TYPES:
+        if len(data) < 32:
+            raise FileError("This picture looks empty or damaged.")
+        item = {"id": uuid.uuid4().hex, "name": name, "kind": "image", "mime": IMAGE_TYPES[ext],
+                "chars": 0, "pages": None, "created": time.time()}
+        write_json(f"files/{item['id']}.json", {**item, "data": base64.b64encode(data).decode()})
+        return item
     text, pages = extract(name, data)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if not text:
@@ -103,7 +122,7 @@ def _chunks(text, size=1500):
 def context_for(file_items, question, budget):
     """Text of the attached files for the prompt, within `budget` characters.
     Short files go in whole; for long ones, the parts most related to the question are chosen."""
-    docs = [f for f in (load(i["id"]) for i in file_items) if f]
+    docs = [f for f in (load(i["id"]) for i in file_items) if f and f.get("kind") != "image"]
     if not docs:
         return ""
     share = budget // len(docs)
@@ -142,3 +161,9 @@ def context_for(file_items, question, budget):
                       f"to the question; […] marks skipped parts) ===\n" + "\n\n".join(parts) +
                       f"\n=== End of {d['name']} ===")
     return "\n\n".join(blocks)
+
+
+def images_for(file_items, limit=4):
+    """Base64 data of the pictures attached in a chat (the most recent `limit`)."""
+    imgs = [f for f in (load(i["id"]) for i in file_items) if f and f.get("kind") == "image"]
+    return [f["data"] for f in imgs[-limit:]]

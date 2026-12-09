@@ -22,6 +22,13 @@
   #newchat { margin: 12px; background: none; color: var(--text); border: 1px solid var(--line); border-radius: 10px;
              padding: 9px 12px; cursor: pointer; text-align: left; font-size: 14px; }
   #newchat:hover { background: var(--panel); }
+  #search { margin: 0 12px 4px; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+            border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px; outline: none; }
+  #search:focus { border-color: var(--accent); }
+  .item.hit { flex-direction: column; align-items: stretch; }
+  .item.hit small { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2;
+                    -webkit-box-orient: vertical; overflow: hidden; }
+  .item.hit mark { background: #4a3d12; color: #ffe39a; border-radius: 3px; }
   #chats { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
   .group { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin: 12px 8px 4px; }
   .item { display: flex; align-items: center; border-radius: 8px; padding: 7px 8px; cursor: pointer; font-size: 14px; }
@@ -120,6 +127,13 @@
           border-radius: 8px; padding: 4px 8px; font-size: 13px; max-width: 320px; }
   .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chip small { color: var(--muted); white-space: nowrap; }
+  .chip img { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; margin: -2px 0; }
+  .me .pic { display: block; max-width: 220px; max-height: 220px; border-radius: 10px; margin: 0 0 6px 6px;
+             border: 1px solid #3b63c4; cursor: zoom-in; }
+  #lightbox { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.85); z-index: 60;
+              align-items: center; justify-content: center; cursor: zoom-out; }
+  #lightbox.open { display: flex; }
+  #lightbox img { max-width: 94vw; max-height: 94vh; border-radius: 8px; }
   .chip.err { border-color: var(--red); color: var(--red); }
   .chip button { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 2px; }
   .me .chip { background: #24448f; border-color: #3b63c4; color: #fff; margin: 0 0 6px 6px; }
@@ -128,6 +142,10 @@
   #drop { display: none; position: fixed; inset: 0; background: rgba(20, 30, 60, .85); z-index: 50; color: #fff;
           font-size: 22px; align-items: center; justify-content: center; border: 3px dashed var(--accent); }
   body.dragging #drop { display: flex; }
+  #export { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 5px 11px;
+            cursor: pointer; font-size: 13px; display: none; }
+  #export:hover { background: var(--panel); }
+  body.haschat #export { display: inline-block; }
   #gear { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 5px 11px;
           cursor: pointer; font-size: 13px; }
   #gear:hover { background: var(--panel); }
@@ -166,6 +184,7 @@
 <body>
 <aside id="side">
   <button id="newchat">＋ New chat</button>
+  <input id="search" type="search" placeholder="🔍 Search chats">
   <div id="chats"></div>
 </aside>
 <div id="main">
@@ -173,6 +192,7 @@
     <button id="toggle" title="Show or hide past chats">☰</button>
     <h1>Local AI</h1><select id="model" title="Switch model (only downloaded models are listed)"></select>
     <span id="version"></span>
+    <button id="export" title="Save this chat as a web page in Downloads (print it to PDF from there)">⤓ Export</button>
     <button id="gear" title="Settings and memory">⚙️ Settings</button>
   </header>
   <div id="banner"></div>
@@ -189,7 +209,7 @@
     </div>
     <div id="pending"></div>
     <form id="form">
-      <button id="attach" type="button" title="Attach PDF, Word or text files (or drag them onto the window)">📎</button>
+      <button id="attach" type="button" title="Attach pictures, PDFs, Word or text files (or drag them onto the window)">📎</button>
       <input id="fileinput" type="file" multiple hidden>
       <textarea id="input" rows="1" placeholder="Message Local AI…" autofocus></textarea>
       <button id="send" type="submit">Send</button>
@@ -197,6 +217,7 @@
   </div></footer>
 </div>
 
+<div id="lightbox"><img alt=""></div>
 <div id="drop">Drop files to attach them</div>
 <div id="settings"><div class="panel">
   <h2>Settings</h2>
@@ -258,6 +279,8 @@ function groupName(ts) {
   return "Older";
 }
 async function loadSidebar() {
+  document.body.classList.toggle("haschat", !!currentId);
+  if ($("search").value.trim()) return runSearch();
   let list = [];
   try { list = await (await fetch("/api/chats")).json(); } catch {}
   const box = $("chats"); box.innerHTML = "";
@@ -282,11 +305,29 @@ async function loadSidebar() {
     box.appendChild(it);
   }
 }
-async function openChat(id) {
+let searchTimer;
+$("search").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); };
+async function runSearch() {
+  const q = $("search").value.trim();
+  if (!q) { loadSidebar(); return; }
+  let hits = [];
+  try { hits = await (await fetch("/api/search?q=" + encodeURIComponent(q))).json(); } catch {}
+  const box = $("chats"); box.innerHTML = `<div class="group">${hits.length ? hits.length + " found" : "No chats found"}</div>`;
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const mark = t => esc(t).replace(new RegExp("(" + words.join("|") + ")", "gi"), "<mark>$1</mark>");
+  for (const c of hits) {
+    const it = document.createElement("div"); it.className = "item hit" + (c.id === currentId ? " active" : "");
+    it.innerHTML = `<span>${mark(c.title)}</span>` + (c.snippet ? `<small>${mark(c.snippet)}</small>` : "");
+    it.onclick = () => openChat(c.id, true);
+    box.appendChild(it);
+  }
+}
+async function openChat(id, keepSearch) {
   if (busy) return;
   const chat = await (await fetch("/api/chats/" + id)).json();
   if (chat.error) { loadSidebar(); return; }
-  currentId = id; turns = chat.turns; render(); loadSidebar();
+  currentId = id; turns = chat.turns; render();
+  if (keepSearch && $("search").value.trim()) runSearch(); else loadSidebar();
   $("chat").scrollTop = $("chat").scrollHeight;
   if (innerWidth < 700) document.body.classList.add("noside");
 }
@@ -371,7 +412,13 @@ function userView(turn, i) {
   const b = document.createElement("div"); b.className = "bubble"; b.textContent = turn.content;
   if (turn.attachments && turn.attachments.length) {
     const fl = document.createElement("div"); fl.className = "files";
-    for (const f of turn.attachments) fl.appendChild(chipEl(f));
+    for (const f of turn.attachments) {
+      if (f.kind === "image") {
+        const img = document.createElement("img"); img.className = "pic"; img.src = "/api/file/" + f.id; img.alt = f.name;
+        img.onclick = () => { $("lightbox").querySelector("img").src = img.src; $("lightbox").classList.add("open"); };
+        fl.appendChild(img);
+      } else fl.appendChild(chipEl(f));
+    }
     row.appendChild(fl);
   }
   const acts = document.createElement("div"); acts.className = "actions";
@@ -428,11 +475,41 @@ function aiView(turn, isLast) {
   b.appendChild(body);
   if (!turn.live) {
     const acts = document.createElement("div"); acts.className = "actions";
-    if (turn.content) acts.append(button("Copy", e => copyText(turn.content, e.target)));
+    if (turn.content) acts.append(button("Copy", e => copyText(turn.content, e.target)),
+                                  button("🔊 Read aloud", e => readAloud(turn.content, e.target), "Read this answer aloud"));
     if (isLast) acts.append(button("↻ Regenerate", () => { if (!busy) { turns.pop(); askAI({regenerate: true}); } }, "Get a different answer"));
     row.appendChild(acts);
   }
   return row;
+}
+
+// ---------- read aloud ----------
+let readingBtn = null, readPoll = null;
+function plainText(mdText) {
+  return mdText.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/```[\s\S]*?```/g, " (code) ")
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, "$1").replace(/https?:\/\/\S+/g, "")
+    .replace(/\[\d+\]/g, "").replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, "").replace(/[#*_`>|]/g, " ").replace(/\s+/g, " ").trim();
+}
+function stopReading() {
+  fetch("/api/speak/stop", {method: "POST"}); if (window.speechSynthesis) speechSynthesis.cancel();
+  clearInterval(readPoll); if (readingBtn) readingBtn.textContent = "🔊 Read aloud"; readingBtn = null;
+}
+async function readAloud(text, btn) {
+  const wasThis = readingBtn === btn;
+  stopReading();
+  if (wasThis) return;
+  readingBtn = btn; btn.textContent = "■ Stop reading";
+  const plain = plainText(text);
+  let ok = false;
+  try { ok = (await (await fetch("/api/speak", {method: "POST", body: JSON.stringify({text: plain})})).json()).ok; } catch {}
+  if (ok) {  // Mac voice: check when it finishes
+    readPoll = setInterval(async () => {
+      try { if (!(await (await fetch("/api/speak/status")).json()).speaking) stopReading(); } catch { stopReading(); }
+    }, 800);
+  } else if (window.speechSynthesis) {
+    const u = new SpeechSynthesisUtterance(plain); u.onend = () => { if (readingBtn === btn) stopReading(); };
+    speechSynthesis.speak(u);
+  } else { stopReading(); alertBanner("Reading aloud isn't available here."); }
 }
 
 function render() {
@@ -467,7 +544,8 @@ function setBusy(on) {
 async function askAI(extra, shownFiles) {
   setBusy(true);
   if (extra.text !== undefined) {
-    const t = {role: "user", content: extra.text || (shownFiles && shownFiles.length ? (shownFiles.length === 1 ? "Summarise this." : "Summarise these files.") : "")};
+    const allPics = shownFiles && shownFiles.length && shownFiles.every(f => f.kind === "image");
+    const t = {role: "user", content: extra.text || (shownFiles && shownFiles.length ? (allPics ? (shownFiles.length === 1 ? "Describe this picture in detail." : "Describe these pictures in detail.") : (shownFiles.length === 1 ? "Summarise this." : "Summarise these files.")) : "")};
     if (shownFiles && shownFiles.length) t.attachments = shownFiles;
     turns.push(t);
   }
@@ -564,14 +642,52 @@ modelSel.onchange = async () => {
   checkStatus();
 };
 
+// ---------- export ----------
+async function toDataURL(url) {
+  const blob = await (await fetch(url)).blob();
+  return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+}
+$("export").onclick = async () => {
+  if (!currentId || busy) return;
+  const chat = await (await fetch("/api/chats/" + currentId)).json();
+  let body = "";
+  for (const t of chat.turns) {
+    if (t.role === "user") {
+      let pics = "";
+      for (const f of t.attachments || []) {
+        pics += f.kind === "image" ? `<img src="${await toDataURL("/api/file/" + f.id)}" alt="">` : `<div class="file">📄 ${esc(f.name)}</div>`;
+      }
+      body += `<section class="you"><div class="who">You</div>${pics}<div>${esc(t.content).replace(/\n/g, "<br>")}</div></section>`;
+    } else {
+      body += `<section class="ai"><div class="who">Local AI</div>${md(t.content || "")}</section>`;
+    }
+  }
+  const when = new Date(chat.updated * 1000).toLocaleString();
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(chat.title)}</title><style>
+    body{font:15px/1.6 -apple-system,system-ui,sans-serif;max-width:780px;margin:40px auto;padding:0 24px;color:#1b1d22}
+    h1{font-size:22px;margin:0} .meta{color:#777;font-size:13px;margin:4px 0 28px}
+    section{margin:0 0 22px;padding:12px 16px;border-radius:10px} .you{background:#eef3ff} .ai{border:1px solid #e3e5ea}
+    .who{font-weight:600;font-size:12px;color:#667;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+    img{max-width:280px;border-radius:8px;margin:0 8px 8px 0} .file{font-size:13px;color:#445;margin-bottom:6px}
+    pre{background:#f4f5f7;padding:10px;border-radius:6px;overflow-x:auto} code{font-family:Menlo,monospace;font-size:13px}
+    table{border-collapse:collapse} th,td{border:1px solid #d6d8de;padding:4px 8px;text-align:left} th{background:#f4f5f7}
+    h3{font-size:17px} h4{font-size:15px} a{color:#2f5fd0} p{margin:0 0 10px}
+    @media print{body{margin:0} section{break-inside:avoid}}
+  </style></head><body><h1>${esc(chat.title)}</h1><div class="meta">Exported from Local AI · ${esc(when)}</div>${body}</body></html>`;
+  const r = await (await fetch("/api/export", {method: "POST", body: JSON.stringify({title: chat.title, html})})).json();
+  if (r.ok) alertBanner("Saved to " + r.path.replace(/^.*\/Downloads\//, "Downloads/") + ". To make a PDF, use File > Print > Save as PDF there.");
+};
+$("lightbox").onclick = () => $("lightbox").classList.remove("open");
+
 // ---------- attaching files ----------
 let pending = [];  // {name, id?, pages?, chars?, error?}
 function sizeLabel(f) { return f.pages ? `${f.pages} page${f.pages === 1 ? "" : "s"}` : f.chars ? `${Math.max(1, Math.round(f.chars / 1000))}k chars` : ""; }
 function chipEl(f, onRemove) {
   const c = document.createElement("div"); c.className = "chip" + (f.error ? " err" : "");
-  c.innerHTML = "📄 <span></span><small></small>"; c.title = f.error || f.name;
+  c.innerHTML = (f.kind === "image" && f.id ? `<img src="/api/file/${f.id}" alt="">` : "📄 ") + "<span></span><small></small>";
+  c.title = f.error || f.name;
   c.querySelector("span").textContent = f.name;
-  c.querySelector("small").textContent = f.error ? "can't read" : f.id ? sizeLabel(f) : "reading…";
+  c.querySelector("small").textContent = f.error ? "can't read" : !f.id ? "reading…" : f.kind === "image" ? "picture" : sizeLabel(f);
   if (onRemove) c.appendChild(button("✕", onRemove, "Remove"));
   return c;
 }

@@ -46,11 +46,17 @@ while you chat, and close it to stop the AI.
 - **■ Stop** (or Esc) stops an answer partway. Hover a message for **Copy**, **✏️ Edit** (change your
   message and resend it) or **↻ Regenerate** (get a different answer).
 - The dropdown at the top switches between downloaded models.
-- **📎 Files:** click 📎 or drag files onto the window to attach PDFs, Word documents (.docx) or text files,
-  then ask about them ("summarise this", "what does page 12 say about costs?"). The AI keeps them in mind for
-  the rest of that chat. Long files work too: it picks the parts most related to your question.
-  Scanned PDFs (pictures of pages) and images can't be read yet.
+- **📎 Files and pictures:** click 📎 or drag files onto the window to attach PDFs, Word documents (.docx),
+  text files or pictures (PNG, JPEG, GIF, WebP), then ask about them ("summarise this", "what does page 12 say
+  about costs?", "what's in this photo?"). Files stay available for the rest of that chat. Long files work too:
+  it picks the parts most related to your question. Pictures use a separate picture model, which is downloaded
+  automatically the first time (about 6 GB). Scanned PDFs and iPhone HEIC photos can't be read yet.
 - **💾 Memory:** say "remember that …" in any chat and it's remembered in every future chat.
+- **🔍 Search chats** with the box in the sidebar: it searches titles and every message.
+- **🔊 Read aloud** under any answer uses your Mac's built-in voice. To talk instead of typing, use the Mac's
+  dictation (press the 🎤 / Fn key twice) in the message box.
+- **⤓ Export** saves the open chat as a web page in Downloads and opens it; use File > Print > Save as PDF
+  there for a PDF.
 - **⚙️ Settings** (or Cmd+,): answer length, creativity, which mode new chats start in, the AI's personality
   and instructions, and the list of things it remembers (add, delete, or forget everything).
 - Prefer the terminal? Run `python assistant.py`.

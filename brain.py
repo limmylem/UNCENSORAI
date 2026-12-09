@@ -101,6 +101,23 @@ class Brain:
         except Exception as e:
             yield {"status": "error", "error": str(e)}
 
+    def ensure_model(self, name, size_gb):
+        """Download a model if it's missing. Yields 'stage' events with progress."""
+        try:
+            names = [m.model for m in self.client.list().models]
+        except Exception:
+            names = []
+        if name in names:
+            return
+        yield {"type": "stage", "text": f"Downloading the picture model (about {size_gb} GB, once)…"}
+        last = -1
+        for p in self.client.pull(name, stream=True):
+            if p.total:
+                pct = int(100 * (p.completed or 0) / p.total)
+                if pct != last:
+                    last = pct
+                    yield {"type": "stage", "text": f"Downloading the picture model… {pct}% of {p.total / 1e9:.1f} GB (once)"}
+
     def installed_models(self):
         try:
             return sorted(m.model for m in self.client.list().models)
@@ -190,6 +207,17 @@ class Brain:
         stage, tool, thinking, token, done, error. attachments: files in this chat [{'id', 'name'}]."""
         st = settings.get()
         content, use_tools = text, True
+        model, context_length = self.model, self.context_length
+        images = files.images_for(attachments or [])
+        if images:  # pictures need the vision model; it doesn't use tools or deep thinking
+            vm = CONFIG["vision_model"]
+            model, context_length, think = vm["model"], vm["context_length"], False
+            try:
+                yield from self.ensure_model(model, vm["size_gb"])
+            except Exception as e:
+                hint = " Ollama may need updating: download the latest from ollama.com." if "newer" in str(e).lower() or "412" in str(e) else ""
+                yield {"type": "error", "text": f"Couldn't download the picture model ({e}).{hint}"}
+                return
         tool_list = [t.TOOL for n, t in self.tools.items() if n != "remember" or st["use_memory"]]
 
         # "remember that …": save it straight away (small models don't always call the tool)
@@ -221,7 +249,7 @@ class Brain:
             yield {"type": "error", "text": f"Web search failed ({e}). Answering without it."}
 
         if attachments:
-            budget = int(self.context_length * 3 * (0.35 if content != text else 0.55))  # ~3 characters per token
+            budget = int(context_length * 3 * (0.35 if content != text else 0.55))  # ~3 characters per token
             yield {"type": "stage", "text": "Reading your files…"}
             block = files.context_for(attachments, text, budget)
             if block:
@@ -230,15 +258,20 @@ class Brain:
 
         messages = [self.system_message(st)]
         messages += [{"role": t["role"], "content": t["content"]} for t in history[-40:] if t.get("content")]
-        messages.append({"role": "user", "content": content})
+        if images:
+            content = (f"(The user has shared {len(images)} picture{'s' if len(images) > 1 else ''} in this chat, "
+                       f"attached to this message.)\n\n{content}")
+            messages.append({"role": "user", "content": content, "images": images})
+        else:
+            messages.append({"role": "user", "content": content})
         try:
             for _ in range(CONFIG["max_tool_rounds"]):
                 answer, calls = "", []
                 stream = self.client.chat(
-                    model=self.model,
+                    model=model,
                     messages=messages,
-                    tools=tool_list if use_tools else None,
-                    options={"num_ctx": self.context_length, "temperature": st["temperature"]},
+                    tools=tool_list if use_tools and not images else None,
+                    options={"num_ctx": context_length, "temperature": st["temperature"]},
                     think=think,
                     stream=True,
                 )

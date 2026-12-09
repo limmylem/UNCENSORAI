@@ -1,7 +1,11 @@
 """The app's local server: serves the chat window and runs the AI. Only reachable from this computer."""
 import base64
 import json
+import re
+import subprocess
+import sys
 import threading
+import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -52,6 +56,23 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/settings":
             self.send_json({**settings.get(), "default_system_prompt": CONFIG["system_prompt"],
                             "memory": memory.all_items()})
+        elif self.path.startswith("/api/file/"):
+            f = files.load(self.path.rsplit("/", 1)[1])
+            if not f or f.get("kind") != "image":
+                self.send_error(404)
+                return
+            body = base64.b64decode(f["data"])
+            self.send_response(200)
+            self.send_header("Content-Type", f["mime"])
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/api/speak/status":
+            self.send_json({"speaking": bool(speaker and speaker.poll() is None)})
+        elif self.path.startswith("/api/search?"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
+            self.send_json(chats.search(q))
         elif self.path == "/api/chats":
             self.send_json(chats.list_all())
         elif self.path.startswith("/api/chats/"):
@@ -86,6 +107,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": f"Couldn't read that file ({e})."}, 400)
         elif self.path == "/api/settings":
             self.send_json(settings.update(data))
+        elif self.path == "/api/speak":
+            self.send_json({"ok": speak(data.get("text", ""))})
+        elif self.path == "/api/speak/stop":
+            speak("")
+            self.send_json({"ok": True})
+        elif self.path == "/api/export":
+            self.send_json(export(data.get("title", "Chat"), data.get("html", "")))
         elif self.path == "/api/memory/add":
             memory.add(data.get("text", "")) if str(data.get("text", "")).strip() else None
             self.send_json(memory.all_items())
@@ -126,9 +154,13 @@ class Handler(BaseHTTPRequestHandler):
             for fid in data.get("attachments") or []:
                 f = files.load(fid)
                 if f:
-                    attached.append({"id": f["id"], "name": f["name"], "pages": f.get("pages")})
+                    attached.append({"id": f["id"], "name": f["name"], "pages": f.get("pages"),
+                                     "kind": f.get("kind", "doc")})
             if attached and not text.strip():
-                text = "Summarise this." if len(attached) == 1 else "Summarise these files."
+                if all(f["kind"] == "image" for f in attached):
+                    text = "Describe this picture in detail." if len(attached) == 1 else "Describe these pictures in detail."
+                else:
+                    text = "Summarise this." if len(attached) == 1 else "Summarise these files."
         if not text:
             self.send_json({"error": "empty message"}, 400)
             return
@@ -171,6 +203,45 @@ class Handler(BaseHTTPRequestHandler):
                 events.close()
                 turns.append(reply)
                 chats.save(chat)
+
+
+# ---------- read aloud (Mac voices) ----------
+speaker = None
+
+
+def speak(text):
+    """Read text aloud with the Mac's built-in voice. Empty text just stops. Returns False where unsupported."""
+    global speaker
+    if speaker and speaker.poll() is None:
+        speaker.terminate()
+    if sys.platform != "darwin":
+        return False
+    if text.strip():
+        speaker = subprocess.Popen(["say", "-r", "185"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+        speaker.stdin.write(text.encode())
+        speaker.stdin.close()
+    return True
+
+
+# ---------- export ----------
+def export(title, html):
+    """Save an exported chat into Downloads and open it in the web browser (where it can be printed to PDF)."""
+    from pathlib import Path
+    folder = Path.home() / "Downloads"
+    folder.mkdir(exist_ok=True)
+    safe = re.sub(r"[^\w\- ]+", "", title).strip()[:60] or "Chat"
+    path = folder / f"{safe}.html"
+    n = 2
+    while path.exists():
+        path = folder / f"{safe} ({n}).html"
+        n += 1
+    path.write_text(html, encoding="utf-8")
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+    else:
+        webbrowser.open(path.as_uri())
+    return {"ok": True, "path": str(path)}
 
 
 def make_server(port):
