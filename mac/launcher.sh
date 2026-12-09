@@ -45,7 +45,7 @@ REPO="limmylem/uncensorai"
 BUNDLED="$RES/app"            # the code that came inside the app
 UPD="$DATA/app"               # newer code downloaded from GitHub
 notify() { osascript -e "display notification \"$1\" with title \"Local AI\"" >/dev/null 2>&1; }
-ver() { local v; v=$(tr -dc '0-9' < "$1/VERSION" 2>/dev/null); echo "${v:-0}"; }
+ver() { local v; v=$(tr -dc '0-9' 2>/dev/null < "$1/VERSION"); echo "${v:-0}"; }
 CURRENT=$(ver "$UPD"); [ "$(ver "$BUNDLED")" -gt "$CURRENT" ] && CURRENT=$(ver "$BUNDLED")
 LATEST=$(curl -fsSL -m 5 "https://raw.githubusercontent.com/$REPO/main/VERSION" 2>/dev/null | tr -dc '0-9')
 echo "version: running $CURRENT, latest on GitHub ${LATEST:-unknown}"
