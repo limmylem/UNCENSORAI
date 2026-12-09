@@ -38,9 +38,9 @@ class Brain:
         try:
             names = [m.model for m in self.client.list().models]
         except Exception:
-            return {"ok": False, "problem": "Ollama isn't running. Open the Ollama app, then refresh this page."}
+            return {"ok": False, "code": "no_ollama", "problem": "Ollama isn't running. Open the Ollama app, then reopen Local AI."}
         if not any(n == self.model or n.split(":")[0] == self.model and n.endswith(":latest") for n in names):
-            return {"ok": False, "problem": f"The model isn't downloaded yet. In a terminal run: ollama pull {self.model}"}
+            return {"ok": False, "code": "no_model", "problem": f"The AI model ({self.model}) isn't downloaded yet."}
         return {"ok": True, "model": self.model, "tools": list(self.tools)}
 
     def web_context(self, text):
@@ -61,6 +61,15 @@ class Brain:
             except Exception:
                 pass
         yield {"type": "context", "text": "\n".join(parts) or "(No web results found.)"}
+
+    def pull(self):
+        """Download the current model. Yields progress dicts."""
+        try:
+            for p in self.client.pull(self.model, stream=True):
+                yield {"status": p.status, "completed": p.completed or 0, "total": p.total or 0}
+            yield {"status": "done"}
+        except Exception as e:
+            yield {"status": "error", "error": str(e)}
 
     def installed_models(self):
         try:

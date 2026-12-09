@@ -46,6 +46,13 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 brain.model = data.get("model", brain.model)
             self.send_json(brain.status())
+        elif self.path == "/api/pull":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            for ev in brain.pull():
+                self.wfile.write((json.dumps(ev) + "\n").encode())
+                self.wfile.flush()
         elif self.path == "/api/chat":
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
@@ -58,9 +65,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
 
+def make_server(port):
+    return ThreadingHTTPServer(("127.0.0.1", port), Handler)  # only reachable from this computer
+
+
 def main():
     port = CONFIG.get("port", 7860)
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)  # only reachable from this laptop
+    server = make_server(port)
     url = f"http://127.0.0.1:{port}"
     print(f"Chat window running at {url}  (close this window to stop it)")
     threading.Timer(1, lambda: webbrowser.open(url)).start()

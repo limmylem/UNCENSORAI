@@ -21,6 +21,8 @@
              border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
   #newchat:hover { border-color: var(--muted); }
   #banner { display: none; background: #4a2a12; color: #ffd8b0; padding: 10px 20px; font-size: 14px; }
+  #banner button { margin-left: 10px; background: #ffd8b0; color: #4a2a12; border: none; border-radius: 6px;
+                   padding: 4px 10px; font: inherit; font-weight: 600; cursor: pointer; }
   #chat { flex: 1; overflow-y: auto; padding: 24px 0; }
   .wrap { max-width: 780px; margin: 0 auto; padding: 0 20px; }
   .msg { margin: 0 0 18px; display: flex; }
@@ -127,7 +129,13 @@ async function checkStatus() {
   try {
     const s = await (await fetch("/api/status")).json();
     if (s.ok) { banner.style.display = "none"; loadModels(); }
-    else { banner.textContent = s.problem; banner.style.display = "block"; loadModels(); }
+    else {
+      banner.textContent = s.problem; banner.style.display = "block"; loadModels();
+      if (s.code === "no_model") {
+        const btn = document.createElement("button"); btn.textContent = "Download it (about 2.5 GB)";
+        btn.onclick = downloadModel; banner.appendChild(btn);
+      }
+    }
   } catch { banner.textContent = "The Local AI program isn't running. Start it again with the start script."; banner.style.display = "block"; }
 }
 
@@ -174,6 +182,22 @@ document.getElementById("newchat").addEventListener("click", async () => {
   log.innerHTML = '<div id="empty"><h2>What do you want to know?</h2>Runs privately on your laptop and can search the web.</div>';
   input.focus();
 });
+async function downloadModel() {
+  banner.textContent = "Starting download…";
+  const res = await fetch("/api/pull", {method: "POST"});
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
+  while (true) {
+    const {value, done} = await reader.read(); if (done) break;
+    buf += dec.decode(value, {stream: true}); let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const p = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+      if (p.status === "error") { banner.textContent = "Download failed: " + p.error; return; }
+      banner.textContent = p.total ? `Downloading the AI model… ${Math.floor(100 * p.completed / p.total)}% (keep this window open)`
+                                   : `Downloading the AI model… ${p.status}`;
+    }
+  }
+  checkStatus();
+}
 const modelSel = document.getElementById("model");
 async function loadModels() {
   try {
