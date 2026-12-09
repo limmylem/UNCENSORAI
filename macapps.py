@@ -167,3 +167,66 @@ def _nice(dt, has_time):
         return ""
     fmt = "%a %-d %b %Y" + (" at %H:%M" if has_time else "")
     return dt.strftime(fmt)
+
+
+# ---------- Mail ----------
+SEP = "<<<LOCALAI>>>"
+
+
+def find_emails(query="", count=5):
+    """Recent inbox emails whose sender or subject contains `query` (newest first), with the start of each."""
+    count = max(1, min(int(count or 5), 10))
+    script = '''
+on run argv
+  set q to item 1 of argv
+  set n to (item 2 of argv) as integer
+  set out to ""
+  tell application "Mail"
+    if q is "" then
+      set found to messages of inbox
+    else
+      set found to (messages of inbox whose sender contains q or subject contains q)
+    end if
+    set k to 0
+    repeat with m in found
+      set k to k + 1
+      if k > n then exit repeat
+      set body to content of m
+      if (length of body) > 1500 then set body to text 1 thru 1500 of body
+      set out to out & "''' + SEP + '''" & (id of m) & "|" & (date received of m as string) & "|" & (sender of m) & "|" & (subject of m) & linefeed & body & linefeed
+    end repeat
+  end tell
+  return out
+end run'''
+    raw = _osa(script, query or "", count)
+    mails = []
+    for block in raw.split(SEP)[1:]:
+        head, _, body = block.partition("\n")
+        mid, when, sender, subject = (head.split("|", 3) + ["", "", "", ""])[:4]
+        mails.append(f"[email id {mid}] From: {sender}\nDate: {when}\nSubject: {subject}\n{body.strip()}")
+    return "\n\n---\n\n".join(mails) or "No matching emails in the inbox."
+
+
+def draft_email(to="", subject="", body="", reply_to=""):
+    """Open a ready-to-send draft in Mail (a new email, or a reply). It is never sent automatically."""
+    script = '''
+on run argv
+  set {toAddr, subj, bodyText, replyId} to argv
+  tell application "Mail"
+    if replyId is not "" then
+      set m to first message of inbox whose id is (replyId as integer)
+      set r to reply m with opening window
+      delay 0.5
+      set content of r to bodyText
+    else
+      set r to make new outgoing message with properties {subject:subj, content:bodyText, visible:true}
+      if toAddr is not "" then
+        tell r to make new to recipient at end of to recipients with properties {address:toAddr}
+      end if
+    end if
+    activate
+  end tell
+  return "ok"
+end run'''
+    _osa(script, to or "", subject or "", body or "", str(reply_to or "").strip())
+    return {"kind": "email", "title": subject or "Reply", "when": "", "where": "Mail (draft: check it, then press Send)"}

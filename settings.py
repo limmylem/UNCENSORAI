@@ -24,6 +24,8 @@ DEFAULTS = {
     "menu_bar": True,             # a Local AI icon in the Mac's menu bar
     "voice": "bf_emma",           # natural voice (see speech.VOICES), or "mac" for the Mac's built-in voice
     "voice_speed": 1.0,
+    "model": "",                  # chosen in Settings > Models ("" = pick automatically)
+    "keep_loaded": "30m",         # keep the AI in memory: "30m" or "always"
     "writer_key": True,
     "screen_key": True,           # Option+Shift+S: screenshot into a new message (Mac)           # Option+Shift+Space opens the writing helper (Mac)
     "auto_memory": True,          # pick up facts about the user without being asked
@@ -70,6 +72,10 @@ def update(changes):
         s["allow_code"] = changes["allow_code"]
     if isinstance(changes.get("quick_key"), bool):
         s["quick_key"] = changes["quick_key"]
+    if isinstance(changes.get("model"), str) and len(changes["model"]) < 120:
+        s["model"] = changes["model"]
+    if changes.get("keep_loaded") in ("30m", "always"):
+        s["keep_loaded"] = changes["keep_loaded"]
     if isinstance(changes.get("voice"), str) and len(changes["voice"]) < 30:
         s["voice"] = changes["voice"]
     if isinstance(changes.get("voice_speed"), (int, float)):

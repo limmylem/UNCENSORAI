@@ -2,6 +2,7 @@
 Used by both the app window (app.py / desktop.py) and the terminal (assistant.py)."""
 import datetime
 import importlib
+import itertools
 import json
 import os
 import pkgutil
@@ -28,6 +29,11 @@ HERE = Path(__file__).parent
 CONFIG = json.loads((HERE / "config.json").read_text())
 
 KEEP_LOADED = "30m"  # keep the model in memory between messages so answers start quickly
+
+
+def keep_alive():
+    """How long the model stays in memory after an answer: 30 minutes, or always (Settings > Speed)."""
+    return -1 if settings.get().get("keep_loaded") == "always" else KEEP_LOADED
 SEARCH_HINT = ("When a question needs current or factual information you are unsure about, use the web_search "
                "tool, then fetch_page to read the most relevant results, and cite the URLs you used.")
 VOICE_HINT = ("This is a spoken conversation: your reply will be read aloud. Answer in a few natural spoken "
@@ -108,7 +114,10 @@ class Brain:
     def __init__(self):
         self.client = ollama.Client(host=CONFIG["ollama_host"])
         self.tools = load_tools()
-        if CONFIG["model"] == "auto":
+        chosen = settings.get().get("model")  # picked in Settings > Models
+        if chosen:
+            self.set_model(chosen)
+        elif CONFIG["model"] == "auto":
             self.set_model(pick_model()["model"])
         else:
             self.set_model(CONFIG["model"])
@@ -116,7 +125,7 @@ class Brain:
     # ---------- setup ----------
     def set_model(self, name):
         self.model = name
-        entry = next((e for e in CONFIG["auto_models"] if e["model"] == name), None)
+        entry = next((e for e in CONFIG.get("catalog", []) + CONFIG["auto_models"] if e["model"] == name), None)
         self.context_length = entry["context_length"] if entry else CONFIG["context_length"]
         self.size_gb = entry["size_gb"] if entry else None
         # can this model look at pictures itself? (Qwen3.5 can; older models use the separate picture model)
@@ -164,10 +173,10 @@ class Brain:
                     "problem": f"Downloading the AI model{size}. This happens once."}
         return {"ok": True, "model": self.model, "tools": list(self.tools), "memory_gb": round(memory_gb())}
 
-    def pull(self):
-        """Download the current model. Yields progress dicts."""
+    def pull(self, name=None):
+        """Download a model (the current one by default). Yields progress dicts."""
         try:
-            for p in self.client.pull(self.model, stream=True):
+            for p in self.client.pull(name or self.model, stream=True):
                 yield {"status": p.status, "completed": p.completed or 0, "total": p.total or 0}
             yield {"status": "done"}
         except Exception as e:
@@ -193,6 +202,25 @@ class Brain:
                     last = pct
                     yield {"type": "stage", "text": f"Downloading the picture model… {pct}% of {p.total / 1e9:.1f} GB (once)"}
 
+    def chat_stream(self, model, messages, tools, options, think, use_tools):
+        """Start a streamed answer. Some models can't use tools or 'think': if Ollama says so, try without.
+        Returns (stream, think, use_tools) as actually used."""
+        for _ in range(3):
+            try:
+                stream = self.client.chat(model=model, messages=messages, tools=tools if use_tools else None,
+                                          options=options, think=think, keep_alive=keep_alive(), stream=True)
+                first = next(stream, None)
+                return itertools.chain([first] if first is not None else [], stream), think, use_tools
+            except ollama.ResponseError as e:
+                msg = str(e).lower()
+                if "support tools" in msg and use_tools:
+                    use_tools = False
+                elif "support thinking" in msg and think:
+                    think = False
+                else:
+                    raise
+        raise RuntimeError("The model couldn't answer.")
+
     @staticmethod
     def shrink_tool_results(messages, context_length):
         """In long do-it-for-me jobs, shorten the oldest tool results so everything still fits in memory."""
@@ -207,7 +235,7 @@ class Brain:
     def rewrite(self, text, action, lang):
         """Stream a rewritten version of the user's text (for 'Fix my writing')."""
         import writer
-        stream = self.client.chat(model=self.model, stream=True, think=False, keep_alive=KEEP_LOADED,
+        stream = self.client.chat(model=self.model, stream=True, think=False, keep_alive=keep_alive(),
                                   options={"num_ctx": self.context_length, "temperature": 0.3},
                                   messages=[{"role": "system", "content": writer.prompt(action, lang)},
                                             {"role": "user", "content": text}])
@@ -239,7 +267,7 @@ class Brain:
                 break
             lines.append(line)
         try:
-            r = self.client.chat(model=self.model, think=False, keep_alive=KEEP_LOADED,
+            r = self.client.chat(model=self.model, think=False, keep_alive=keep_alive(),
                                  options={"num_ctx": context_length, "temperature": 0.2},
                                  messages=[{"role": "user", "content": (
                                      "Summarise this conversation for your own memory, so you can carry on it later "
@@ -258,7 +286,7 @@ class Brain:
         """Facts worth remembering that the user said about themselves (for 'learn about me automatically')."""
         known = "\n".join("- " + m["text"] for m in memory.all_items()) or "(nothing yet)"
         r = self.client.chat(
-            model=self.model, think=False, keep_alive=KEEP_LOADED, format=FACTS_SCHEMA,
+            model=self.model, think=False, keep_alive=keep_alive(), format=FACTS_SCHEMA,
             options={"num_ctx": 4096, "temperature": 0.1},
             messages=[{"role": "system", "content": (
                 "You decide what to remember about the user. From their message, list lasting personal facts "
@@ -276,7 +304,7 @@ class Brain:
         """Turn a request like 'draw a fox in the snow' into a detailed prompt for the image model."""
         before = next((t.get("picture_prompt") for t in reversed(history) if t.get("picture_prompt")), None)
         r = self.client.chat(
-            model=self.model, format=PICTURE_SCHEMA, think=False, keep_alive=KEEP_LOADED,
+            model=self.model, format=PICTURE_SCHEMA, think=False, keep_alive=keep_alive(),
             options={"num_ctx": 4096, "temperature": 0.7},
             messages=[{"role": "system", "content": (
                 "You write prompts for an image generator. Turn the user's request into one detailed English "
@@ -383,7 +411,7 @@ class Brain:
     def warm_up(self):
         """Load the model into memory in the background, so the first answer starts quickly."""
         try:
-            self.client.generate(model=self.model, prompt="", keep_alive=KEEP_LOADED)
+            self.client.generate(model=self.model, prompt="", keep_alive=keep_alive())
         except Exception:
             pass
 
@@ -538,6 +566,28 @@ class Brain:
             yield {"type": "done"}
             return
         try:
+            if mode == "check":
+                previous = next((t.get("content") for t in reversed(history) if t["role"] == "assistant"
+                                 and t.get("content")), "")
+                question = next((t.get("content") for t in reversed(history) if t["role"] == "user"), "")
+                yield {"type": "stage", "text": "Working out what to check…"}
+                queries = self.plan_queries(f"Find sources to fact-check this answer to '{question[:300]}':\n"
+                                            f"{previous[:2000]}")[:4]
+                sources = []
+                for ev in self.gather(queries, 5, 2500):
+                    if ev["type"] == "sources":
+                        sources = ev["sources"]
+                    else:
+                        yield ev
+                yield {"type": "stage", "text": "Checking the facts…"}
+                notes = "\n\n".join(f"[{i}] {x['title']}\nURL: {x['url']}\n{x['text']}" for i, x in enumerate(sources, 1))
+                content, use_tools = (
+                    f"Fact-check your previous answer against these fresh web results.\n\nThe question was: "
+                    f"{question}\n\nYour previous answer:\n{previous}\n\nWeb results:\n\n{notes or '(none found)'}"
+                    f"\n\n---\nStart with one verdict line: '✅ Looks right', '⚠️ Mostly right, with corrections' or "
+                    f"'❌ Some of it was wrong'. Then list each important fact you checked: confirmed or corrected, "
+                    f"with the source number like [2]. If anything was wrong, finish with a short corrected answer. "
+                    f"Say plainly when the sources don't cover something. End with the sources as markdown links."), False
             if mode == "files":
                 yield {"type": "tool", "name": "search_my_files", "args": {"query": text}}
                 hits = self.search_files(text)
@@ -591,16 +641,14 @@ class Brain:
                 if agent:
                     self.shrink_tool_results(messages, context_length)
                 answer, calls = "", []
-                stream = self.client.chat(
-                    model=model,
-                    messages=messages,
-                    tools=tool_list if use_tools and not images else None,
-                    options={"num_ctx": context_length, "temperature": st["temperature"]},
-                    think=think,
-                    keep_alive=KEEP_LOADED,
-                    stream=True,
-                )
+                stream, think, use_tools = self.chat_stream(
+                    model, messages, tool_list if use_tools and not images else None,
+                    {"num_ctx": context_length, "temperature": st["temperature"]}, think, use_tools)
                 for chunk in stream:
+                    if getattr(chunk, "done", False) and getattr(chunk, "eval_count", None):
+                        yield {"type": "stats", "tokens": chunk.eval_count,
+                               "seconds": round((chunk.eval_duration or 0) / 1e9, 2),
+                               "total": round((chunk.total_duration or 0) / 1e9, 1)}
                     msg = chunk.message
                     if getattr(msg, "thinking", None):
                         yield {"type": "thinking", "text": msg.thinking}
@@ -637,12 +685,15 @@ class Brain:
                                   "short sentence; don't describe it at length." if pic else "Making the picture failed.")
                         messages.append({"role": "tool", "content": result, "tool_name": name})
                         continue
-                    if name in ("add_reminder", "add_event"):
+                    if name in ("add_reminder", "add_event", "draft_email"):
                         yield {"type": "tool", "name": name, "args": args}
                         try:
                             if name == "add_reminder":
                                 card = macapps.add_reminder(args.get("title", "Reminder"), args.get("due"),
                                                             args.get("notes", ""), args.get("list", ""))
+                            elif name == "draft_email":
+                                card = macapps.draft_email(args.get("to", ""), args.get("subject", ""),
+                                                           args.get("body", ""), args.get("reply_to", ""))
                             else:
                                 card = macapps.add_event(args.get("title", "Event"), args.get("start"), args.get("end"),
                                                          args.get("location", ""), args.get("notes", ""),

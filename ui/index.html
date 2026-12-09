@@ -223,6 +223,7 @@
   .found a, .savedcard a { color: var(--accent); cursor: pointer; text-decoration: none; }
   .found a:hover, .savedcard a:hover { text-decoration: underline; }
   .found a { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+  .actions .stats { font-size: 11px; color: var(--muted); margin-left: auto; align-self: center; opacity: .8; }
   .steps { font-size: 12px; color: var(--muted); margin: 0 0 8px; padding-left: 18px; }
   .steps li { margin: 2px 0; }
   body.writer #side, body.writer #main, body.writer #settings { display: none !important; }
@@ -252,6 +253,9 @@
   #phonebox svg { border-radius: 8px; flex: none; }
   #phonebox code { font-size: 13px; user-select: all; }
   body.remote .maconly { display: none !important; }
+  body:not(.remote) .phoneonly { display: none !important; }
+  #speakreplies { background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+  #speakreplies.on { background: var(--purple); color: #1d1030; border-color: var(--purple); font-weight: 600; }
   @media (max-width: 600px) {
     header { gap: 8px; padding: 8px 10px 8px 4px; }
     #version { display: none; }
@@ -332,6 +336,7 @@
       </div>
       <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
       <button id="talk" class="maconly" title="Hands-free voice chat: talk, and hear the answer">🎙️ Talk</button>
+      <button id="speakreplies" class="phoneonly" title="Read every answer aloud">🔊 Speak answers</button>
       <select id="persona" title="Who the AI should be (manage personas in Settings)"></select>
       <span id="modehint"></span>
     </div>
@@ -459,9 +464,16 @@
   <textarea id="prompt"></textarea>
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="pbtn" id="resetprompt">Reset to default</button></div>
 
-  <h3>Models</h3>
-  <p class="help">AI models downloaded on this Mac. Delete ones you no longer use to free up space.</p>
+  <h3>🧠 Models</h3>
+  <p class="help">Choose which AI brain to use. All are uncensored and run privately on your Mac. Download one,
+    then click <b>Use</b>. Delete models you don't use to free up space.</p>
   <ul class="listbox" id="modellist"></ul>
+
+  <h3>⚡ Speed</h3>
+  <p class="help">Keeping the AI loaded makes answers start straight away, but holds about 7 GB of memory.</p>
+  <div class="row choice" id="keeploaded">
+    <button class="pbtn" data-v="30m">Unload after 30 minutes unused</button><button class="pbtn" data-v="always">Keep it ready all the time</button>
+  </div>
 
   <h3>Memory</h3>
   <label class="switch"><input type="checkbox" id="usemem"> Remember things about me across chats</label>
@@ -730,9 +742,10 @@ function aiView(turn, isLast) {
   }
   for (const a of turn.added || []) {
     const c = document.createElement("div"); c.className = "savedcard";
-    c.innerHTML = `<span>${a.kind === "event" ? "📅" : "☑️"}</span><b></b><small style="color:var(--muted)"></small>`;
+    c.innerHTML = `<span>${a.kind === "event" ? "📅" : a.kind === "email" ? "📧" : "☑️"}</span><b></b><small style="color:var(--muted)"></small>`;
     c.querySelector("b").textContent = a.title;
-    c.querySelector("small").textContent = [a.when, "added to " + a.where].filter(Boolean).join(" · ");
+    c.querySelector("small").textContent = a.kind === "email" ? "Draft opened in Mail: check it, then press Send"
+      : [a.when, "added to " + a.where].filter(Boolean).join(" · ");
     b.appendChild(c);
   }
   for (const pic of turn.pictures || []) {
@@ -783,6 +796,13 @@ function aiView(turn, isLast) {
                                   button("🔊 Read aloud", e => readAloud(turn.content, e.target), "Read this answer aloud"),
                                   button("⤓ Word", () => saveAnswer(turn.content), "Save this answer as a Word document"));
     if (isLast) acts.append(button("↻ Regenerate", () => { if (!busy) { turns.pop(); askAI({regenerate: true}); } }, "Get a different answer"));
+    if (isLast && turn.content && turn.mode !== "check") acts.append(button("✅ Double-check", () => { if (!busy) askAI({text: "✅ Double-check that answer", mode: "check"}); }, "Check this answer against fresh web sources"));
+    if (turn.stats && turn.stats.seconds) {
+      const st = document.createElement("span"); st.className = "stats";
+      st.textContent = `⚡ ${Math.round(turn.stats.tokens * 0.75 / turn.stats.seconds)} words/s · ${turn.stats.total}s`;
+      st.title = `${turn.stats.tokens} tokens in ${turn.stats.seconds}s of writing`;
+      acts.appendChild(st);
+    }
     row.appendChild(acts);
   }
   return row;
@@ -923,7 +943,7 @@ async function askAI(extra, shownFiles) {
     if (shownFiles && shownFiles.length) t.attachments = shownFiles;
     turns.push(t);
   }
-  const turn = {role: "assistant", content: "", thinking: "", tools: [], code: [], found: [], saved: [], live: true, stage: think ? "Thinking…" : "…",
+  const turn = {role: "assistant", content: "", thinking: "", tools: [], code: [], found: [], saved: [], live: true, mode: extra.mode || mode, stage: think ? "Thinking…" : "…",
                 persona: (prefs.personas || []).find(p => p.id === personaId)?.name};
   turns.push(turn);
   render(); $("chat").scrollTop = $("chat").scrollHeight;
@@ -931,7 +951,7 @@ async function askAI(extra, shownFiles) {
   const draw = force => { const now = Date.now(); if (force || now - lastDraw > 50) { lastDraw = now; renderLast(); } };
   try {
     const res = await fetch("/api/chat", { method: "POST", headers: {"Content-Type": "application/json"},
-                                           body: JSON.stringify({...extra, chat_id: currentId, mode, think, persona: personaId, project_id: currentProject}) });
+                                           body: JSON.stringify({...extra, chat_id: currentId, mode: extra.mode || mode, think, persona: personaId, project_id: currentProject}) });
     if (!res.ok) throw new Error((await res.json()).error || res.status);
     for await (const ev of ndjson(res)) {
       if (ev.type === "chat") { const isNew = currentId !== ev.id; currentId = ev.id; if (isNew) loadSidebar(); continue; }
@@ -950,6 +970,7 @@ async function askAI(extra, shownFiles) {
       else if (ev.type === "note") (turn.notes = turn.notes || []).push(ev.text);
       else if (ev.type === "added") (turn.added = turn.added || []).push(ev);
       else if (ev.type === "step") (turn.steps = turn.steps || []).push(ev.text);
+      else if (ev.type === "stats") turn.stats = ev;
       else if (ev.type === "attached") { const u = turns[turns.length - 2]; if (u && u.role === "user") { u.attachments = ev.files; render(); } }
       else if (ev.type === "saved") (turn.saved = turn.saved || []).push(ev);
       else if (ev.type === "approve") { turn.code.push({id: ev.id, code: ev.code, waiting: true}); turn.stage = "Waiting for you to run or skip the code…"; }
@@ -965,6 +986,10 @@ async function askAI(extra, shownFiles) {
   }
   turn.live = false;
   setBusy(false); render(); loadSidebar(); input.focus();
+  if (remote() && speakReplies && turn.content && !turn.stopped) {
+    if (naturalVoice) playInBrowser(plainText(turn.content));
+    else if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(plainText(turn.content)));
+  }
 }
 
 $("form").addEventListener("submit", async e => {
@@ -975,6 +1000,7 @@ $("form").addEventListener("submit", async e => {
     return;
   }
   const text = input.value.trim();
+  if (remote() && speakReplies) unlockAudio();
   if (pending.some(p => !p.id && !p.error)) return;  // still uploading
   const ready = pending.filter(p => p.id);
   if ((!text && !ready.length) || downloading) return;
@@ -997,6 +1023,7 @@ async function checkStatus() {
     if (s.version) $("version").textContent = "v" + s.version;
     voiceState = s.voice || "unsupported";
     document.body.classList.toggle("remote", !!s.remote); naturalVoice = !!s.natural_voice;
+    if (s.remote) input.placeholder = "Message Local AI… (tap 🎤 on your keyboard to talk)";
     document.body.classList.toggle("voice", voiceState !== "unsupported");
     loadModels();
     if (s.ok) {
@@ -1151,7 +1178,7 @@ document.addEventListener("drop", e => {
 let prefs = {};
 function choose(groupId, value) { document.querySelectorAll(`#${groupId} .pbtn`).forEach(b => b.classList.toggle("on", b.dataset.v === value)); }
 function chosen(groupId) { return document.querySelector(`#${groupId} .pbtn.on`)?.dataset.v; }
-["lengths", "defmode"].forEach(g => document.querySelectorAll(`#${g} .pbtn`).forEach(b => b.onclick = () => choose(g, b.dataset.v)));
+["lengths", "defmode", "keeploaded"].forEach(g => document.querySelectorAll(`#${g} .pbtn`).forEach(b => b.onclick = () => choose(g, b.dataset.v)));
 $("temp").oninput = () => $("tempval").textContent = (+$("temp").value).toFixed(1);
 function drawMemory(items) {
   const ul = $("memlist"); ul.innerHTML = "";
@@ -1173,7 +1200,7 @@ async function openSettings() {
   $("usemem").checked = prefs.use_memory;
   $("allowcode").checked = prefs.allow_code;
   $("quickkey").checked = prefs.quick_key !== false;
-  $("menubar").checked = prefs.menu_bar !== false; drawVoices(); $("writerkey").checked = prefs.writer_key !== false;
+  $("menubar").checked = prefs.menu_bar !== false; drawVoices(); choose("keeploaded", prefs.keep_loaded || "30m"); $("writerkey").checked = prefs.writer_key !== false;
   $("automem").checked = prefs.auto_memory !== false; $("autobackup").checked = prefs.auto_backup !== false;
   if (!remote()) drawBackup();
   const br = prefs.briefing || {};
@@ -1213,7 +1240,9 @@ $("voicetry").onclick = async () => {
 };
 
 // natural voice in the browser (used on the phone): fetch and play speech one piece at a time
-let browserAudio = null, browserGen = 0;
+const browserAudio = new Audio(); let browserGen = 0;
+const SILENCE = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+function unlockAudio() { browserAudio.src = SILENCE; browserAudio.play().catch(() => {}); }  // iPhones only allow sound after a tap
 function splitSpeech(text) {
   const out = []; let cur = "";
   for (const s of text.split(/(?<=[.!?…])\s+|\n+/)) { if (cur && cur.length + s.length > 280) { out.push(cur); cur = ""; } cur = (cur + " " + s).trim(); }
@@ -1227,11 +1256,15 @@ async function playInBrowser(text) {
     const blob = await next;
     if (i + 1 < parts.length) next = fetch(urls[i + 1]).then(r => r.blob());
     if (gen !== browserGen) break;
-    browserAudio = new Audio(URL.createObjectURL(blob));
+    browserAudio.src = URL.createObjectURL(blob);
     await new Promise(res => { browserAudio.onended = browserAudio.onerror = res; browserAudio.play().catch(res); });
   }
 }
-function stopBrowserAudio() { browserGen++; if (browserAudio) browserAudio.pause(); }
+function stopBrowserAudio() { browserGen++; browserAudio.pause(); }
+let speakReplies = localStorage.getItem("speakReplies") === "1";
+$("speakreplies").classList.toggle("on", speakReplies);
+$("speakreplies").onclick = () => { speakReplies = !speakReplies; localStorage.setItem("speakReplies", speakReplies ? "1" : "0");
+  $("speakreplies").classList.toggle("on", speakReplies); if (speakReplies) unlockAudio(); else stopBrowserAudio(); };
 
 // ---------- backup ----------
 async function drawBackup() {
@@ -1321,23 +1354,52 @@ $("addfolder").onclick = async () => {
 // ---------- models ----------
 async function drawModels() {
   const ul = $("modellist"); ul.innerHTML = "";
-  let m = {details: []};
+  let m = {details: [], catalog: [], installed: []};
   try { m = await (await fetch("/api/models")).json(); } catch {}
-  if (!m.details.length) ul.innerHTML = '<li style="color:var(--muted)"><span>No models found.</span></li>';
-  for (const d of m.details) {
-    const li = document.createElement("li"); li.innerHTML = "<span><b></b><small></small></span>";
-    li.querySelector("b").textContent = d.name;
-    li.querySelector("small").textContent = `${d.gb} GB` + (d.name === m.current ? " · in use" : "");
-    if (d.name !== m.current && !remote()) {
-      const del = Object.assign(button("Delete", async () => {
-        if (del.textContent !== "Click again to delete") { del.textContent = "Click again to delete"; return; }
-        const r = await (await fetch("/api/model/delete", {method: "POST", body: JSON.stringify({name: d.name})})).json();
-        if (r.error) alertBanner(r.error); drawModels(); loadModels();
-      }, "Delete this model from your Mac (you can download it again later)"), {className: "pbtn danger"});
-      li.append(del);
-    }
+  const have = new Set(m.installed);
+  const sizeOf = Object.fromEntries((m.details || []).map(d => [d.name, d.gb]));
+  const useBtn = name => Object.assign(button("Use", async () => {
+    await fetch("/api/model", {method: "POST", body: JSON.stringify({model: name})});
+    alertBanner("Switched model. The first answer takes a few seconds while it loads."); drawModels(); loadModels(); checkStatus();
+  }, "Switch to this model"), {className: "pbtn primary"});
+  const delBtn = name => {
+    const del = Object.assign(button("Delete", async () => {
+      if (del.textContent !== "Click again to delete") { del.textContent = "Click again to delete"; return; }
+      const r = await (await fetch("/api/model/delete", {method: "POST", body: JSON.stringify({name})})).json();
+      if (r.error) alertBanner(r.error); drawModels(); loadModels();
+    }, "Delete this model from your Mac (you can download it again later)"), {className: "pbtn danger"});
+    return del;
+  };
+  for (const c of m.catalog || []) {
+    const li = document.createElement("li"); li.innerHTML = "<span><b></b><small></small><small class='prog'></small></span>";
+    li.querySelector("b").textContent = c.name + (c.tag ? "  ·  " + c.tag : "");
+    const slow = m.memory_gb && c.min_memory_gb > m.memory_gb ? " · may be slow on this Mac" : "";
+    li.querySelector("small").textContent = `${c.about} (${c.size_gb} GB${slow})`;
+    const current = c.model === m.current, installed = have.has(c.model);
+    if (current) li.insertAdjacentHTML("beforeend", '<small style="color:var(--green)">✓ In use</small>');
+    else if (installed && !remote()) li.append(useBtn(c.model), delBtn(c.model));
+    else if (installed) li.append(useBtn(c.model));
+    else if (!remote()) li.append(Object.assign(button(`Download`, e => downloadOther(c, li, e.target), `Download ${c.size_gb} GB`), {className: "pbtn"}));
     ul.appendChild(li);
   }
+  const others = (m.details || []).filter(d => !(m.catalog || []).some(c => c.model === d.name));
+  for (const d of others) {
+    const li = document.createElement("li"); li.innerHTML = "<span><b></b><small></small></span>";
+    li.querySelector("b").textContent = d.name;
+    li.querySelector("small").textContent = `${d.gb} GB` + (d.name === m.current ? " · in use" : d.name.includes("embed") ? " · used by My files" : "");
+    if (d.name !== m.current && !remote()) li.append(delBtn(d.name));
+    ul.appendChild(li);
+  }
+}
+async function downloadOther(c, li, btn) {
+  btn.disabled = true; const prog = li.querySelector(".prog");
+  try {
+    for await (const p of ndjson(await fetch("/api/pull", {method: "POST", body: JSON.stringify({model: c.model})}))) {
+      if (p.status === "error") { prog.textContent = "⚠️ " + p.error; btn.disabled = false; return; }
+      if (p.total) prog.textContent = `Downloading… ${Math.floor(100 * p.completed / p.total)}% of ${(p.total / 1e9).toFixed(1)} GB`;
+    }
+  } catch { prog.textContent = "⚠️ Download interrupted."; btn.disabled = false; return; }
+  drawModels(); loadModels();
 }
 
 // ---------- phone access ----------
@@ -1384,7 +1446,7 @@ $("saveset").onclick = async () => {
   prefs = {...prefs, ...await (await fetch("/api/settings", {method: "POST", body: JSON.stringify({
     answer_length: chosen("lengths"), default_mode: chosen("defmode"), temperature: +$("temp").value,
     system_prompt: p === prefs.default_system_prompt ? "" : p, use_memory: $("usemem").checked,
-    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, menu_bar: $("menubar").checked, voice: (voiceReady || $("voicesel").value !== "mac") ? $("voicesel").value : prefs.voice, writer_key: $("writerkey").checked, auto_memory: $("automem").checked, auto_backup: $("autobackup").checked, briefing: briefingForm(), theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
+    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, menu_bar: $("menubar").checked, keep_loaded: chosen("keeploaded"), voice: (voiceReady || $("voicesel").value !== "mac") ? $("voicesel").value : prefs.voice, writer_key: $("writerkey").checked, auto_memory: $("automem").checked, auto_backup: $("autobackup").checked, briefing: briefingForm(), theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
   fillPersonas(); applyTheme(prefs.theme);
   $("settings").classList.remove("open");
 };

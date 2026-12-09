@@ -60,6 +60,8 @@ while you chat, and close it to stop the AI.
 - **📄 Word and Excel files:** ask for "a Word document", "a CV", "a spreadsheet of…" and the AI saves a real
   .docx or .xlsx file in **Downloads/Local AI**, with Open and Show in Finder buttons. **⤓ Word** under any
   answer saves that answer as a Word document.
+- **📱 iPhone voice:** on your phone, tap **🔊 Speak answers** to hear every answer in the natural voice, and use
+  the 🎤 on the iPhone keyboard to talk instead of typing.
 - **📱 iPhone and iPad:** in Settings > Use it on your phone, choose a passcode and turn it on. Scan the QR code
   with your iPhone's camera (same Wi-Fi), sign in, then tap Share › Add to Home Screen. The AI still runs on your
   Mac, so the Mac must be awake with Local AI open. If macOS asks about incoming connections, click Allow.
@@ -103,7 +105,16 @@ while you chat, and close it to stop the AI.
   you next open Local AI. **Write one now** makes one straight away.
 - **✨ Menu bar icon:** Local AI puts an icon in the Mac's menu bar (top right) with Show, New chat, Daily
   briefing and Quit. Turn it off in Settings.
-- **🗑️ Models:** Settings > Models lists the downloaded AI models with their sizes; delete ones you don't use.
+- **🧠 Models:** Settings > Models offers several uncensored models: Qwen3.5 9B (recommended), Qwen3.5 4B
+  (fastest), Gemma 4 12B (writing) and Qwen3 14B (reasoning and code). Download one and click **Use**; your choice
+  is remembered. Delete models you don't use to free up space.
+- **✅ Double-check:** under the latest answer, checks it against fresh web sources and tells you what was right
+  and what was wrong, with a corrected answer if needed.
+- **📧 Email helper:** "draft a reply to Sam's last email saying I can't make Friday" or "email john@… about…".
+  It can look through your Mail inbox and opens a ready-to-send draft in Mail. It never sends anything: you check
+  it and press Send. The first time, macOS asks to let Local AI control Mail.
+- **⚡ Speed display:** each answer shows how fast it was written. Settings > Speed can keep the AI ready all the
+  time, so the first reply after a break starts straight away.
 - **💾 Memory:** say "remember that …" in any chat and it's remembered in every future chat. It also picks up
   facts you mention about yourself (marked ✨ in Settings > Memory, where you can delete them or turn this off).
   Very long chats stay on track: older messages are summarised so the AI doesn't forget what you were doing.

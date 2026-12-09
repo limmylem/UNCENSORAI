@@ -149,8 +149,10 @@ class Handler(BaseHTTPRequestHandler):
                             "natural_voice": speech.ready() and settings.get().get("voice", "mac") != "mac",
                             "voice": "unsupported" if self.remote else voice.availability()})
         elif self.path == "/api/models":
+            from brain import memory_gb
             self.send_json({"current": brain.model, "installed": brain.installed_models(),
-                            "details": brain.installed_models(sizes=True)})
+                            "details": brain.installed_models(sizes=True), "catalog": CONFIG.get("catalog", []),
+                            "memory_gb": round(memory_gb())})
         elif self.path == "/api/settings":
             self.send_json({**settings.get(), "default_system_prompt": CONFIG["system_prompt"],
                             "memory": memory.all_items()})
@@ -286,8 +288,11 @@ class Handler(BaseHTTPRequestHandler):
             memory.clear()
             self.send_json([])
         elif self.path == "/api/model":
+            name = str(data.get("model", brain.model))[:120]
             with lock:
-                brain.set_model(data.get("model", brain.model))
+                brain.set_model(name)
+            settings.update({"model": name})
+            threading.Thread(target=brain.warm_up, daemon=True).start()
             self.send_json(brain.status())
         elif self.path == "/api/model/delete":
             try:
@@ -396,7 +401,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": True})
         elif self.path == "/api/pull":
             self.start_stream()
-            for ev in brain.pull():
+            for ev in brain.pull(data.get("model") or None):
                 self.emit(ev)
         elif self.path == "/api/chat":
             self.chat(data)
@@ -544,6 +549,8 @@ class Handler(BaseHTTPRequestHandler):
                     elif kind == "picture":
                         reply["pictures"].append({k: ev[k] for k in ("id", "prompt", "path", "shape")})
                         reply["picture_prompt"] = ev["prompt"]
+                    elif kind == "stats":
+                        reply["stats"] = {k: ev[k] for k in ("tokens", "seconds", "total")}
                     elif kind == "step":
                         reply.setdefault("steps", []).append(ev["text"])
                     elif kind == "summary":
