@@ -15,6 +15,7 @@ from pathlib import Path
 
 import ollama
 
+import codehelp
 import coderun
 import docs
 import files
@@ -131,7 +132,7 @@ class Brain:
         # can this model look at pictures itself? (Qwen3.5 can; older models use the separate picture model)
         self.vision = bool(entry.get("vision")) if entry else ("qwen3.5" in name or "-vl" in name)
 
-    def system_message(self, st, persona=None, project=None, code=False, voice=False, summary=None, agent=False):
+    def system_message(self, st, persona=None, project=None, code=False, voice=False, summary=None, agent=False, extra=None):
         """Instructions for the model: personality (or persona) + answer length + project + memory + date."""
         if persona:
             parts = [settings.BASE_RULES, persona["prompt"], SEARCH_HINT]
@@ -142,6 +143,8 @@ class Brain:
             parts.append(CODE_HINT)
         if agent:
             parts.append(AGENT_HINT)
+        if extra:
+            parts.append(extra)
         if project:
             p = f"This chat is part of the user's project \"{project['name']}\"."
             if project.get("instructions"):
@@ -518,6 +521,35 @@ class Brain:
         charts = f"\n{len(r['images'])} chart(s) were created and are shown to the user." if r["images"] else ""
         return (r["output"] or "(The code printed nothing.)") + charts
 
+    def code_tool(self, base, name, args, approve):
+        """The coding helper's tools. Changes are shown to the user and only saved if they click Apply."""
+        try:
+            if name in ("list_files", "read_file", "search_code"):
+                yield {"type": "tool", "name": name, "args": {k: str(v)[:200] for k, v in args.items()}}
+                if name == "list_files":
+                    return codehelp.list_files(base, args.get("folder", ""))
+                if name == "read_file":
+                    return codehelp.read_file(base, args.get("path", ""), args.get("start_line", 1))
+                return codehelp.search_code(base, args.get("text", ""))
+            change = codehelp.propose(base, name, args)
+        except codehelp.CodeError as e:
+            return f"Error: {e}"
+        except Exception as e:
+            return f"Error: {e}"
+        rid = uuid.uuid4().hex[:12]
+        yield {"type": "change", "id": rid, "path": change["path"], "diff": change["diff"], "new": change["new"],
+               "reason": change["reason"]}
+        if not approve(rid):
+            yield {"type": "change_result", "id": rid, "applied": False}
+            return "The user skipped this change. Don't make it again; ask what they'd prefer if it matters."
+        try:
+            cid = codehelp.apply(base, change)
+        except Exception as e:
+            yield {"type": "change_result", "id": rid, "applied": False, "error": str(e)}
+            return f"Couldn't save the change: {e}"
+        yield {"type": "change_result", "id": rid, "applied": True, "undo": cid}
+        return f"Saved {change['path']}."
+
     def ask(self, history, text, mode="auto", think=False, attachments=None, persona=None, project=None,
             approve=None, voice=False, summary=None):
         """Run one user turn. history: earlier turns of this chat, as [{'role', 'content'}, ...].
@@ -545,14 +577,26 @@ class Brain:
         tool_list = [t.TOOL for n, t in self.tools.items()
                      if (n != "remember" or st["use_memory"]) and (n != "run_python" or allow_code)
                      and (n != "search_my_files" or have_files)]
+        code_base, code_hint = None, None
+        if mode == "code":  # coding helper: look at and change files in the chosen code folder
+            try:
+                code_base = codehelp.root(st.get("code_folder"))
+            except codehelp.CodeError as e:
+                yield {"type": "error", "text": str(e)}
+                return
+            if not approve:
+                yield {"type": "error", "text": "The coding helper only works in the chat window."}
+                return
+            code_hint = codehelp.HINT.format(name=code_base.name)
+            tool_list = codehelp.TOOLS + [t for t in tool_list if t["function"]["name"] in ("web_search", "fetch_page")]
 
         # "remember that …": save it straight away (small models don't always call the tool)
         fact = memory.explicit_request(text) if st["use_memory"] else None
         if fact and memory.add(fact):
             yield {"type": "tool", "name": "remember", "args": {"fact": fact}}
             tool_list = [t for t in tool_list if t["function"]["name"] != "remember"]
-        editing = bool(images) and mode != "files" and bool(EDIT_REQUEST.search(text))
-        if editing or (mode != "files" and PICTURE_REQUEST.search(text)):
+        editing = bool(images) and mode not in ("files", "code") and bool(EDIT_REQUEST.search(text))
+        if editing or (mode not in ("files", "code") and PICTURE_REQUEST.search(text)):
             photo = images[-1] if editing else None
             try:
                 yield {"type": "stage", "text": "Looking at your photo…" if photo else "Planning the picture…"}
@@ -626,9 +670,9 @@ class Brain:
                            f"you're drawing on when it helps.\n\n{block}\n\n---\n{content}")
 
         recent, summary_text = yield from self.fit_history(history, summary, context_length)
-        agent = mode == "agent" and use_tools and not images
-        messages = [self.system_message(st, persona, project, allow_code and use_tools and not images, voice,
-                                        summary_text, agent)]
+        agent = mode in ("agent", "code") and use_tools and not images
+        messages = [self.system_message(st, persona, project, allow_code and use_tools and not images and not code_base,
+                                        voice, summary_text, mode == "agent" and agent, code_hint)]
         messages += [{"role": t["role"], "content": t["content"]} for t in recent if t.get("content")]
         if images:
             content = (f"(The user has shared {len(images)} picture{'s' if len(images) > 1 else ''} in this chat, "
@@ -642,7 +686,7 @@ class Brain:
                     self.shrink_tool_results(messages, context_length)
                 answer, calls = "", []
                 stream, think, use_tools = self.chat_stream(
-                    model, messages, tool_list if use_tools and not images else None,
+                    model, messages, tool_list if use_tools and (not images or code_base) else None,
                     {"num_ctx": context_length, "temperature": st["temperature"]}, think, use_tools)
                 for chunk in stream:
                     if getattr(chunk, "done", False) and getattr(chunk, "eval_count", None):
@@ -665,6 +709,10 @@ class Brain:
                     return
                 for call in calls:
                     name, args = call.function.name, dict(call.function.arguments or {})
+                    if name in codehelp.NAMES and code_base:
+                        result = yield from self.code_tool(code_base, name, args, approve)
+                        messages.append({"role": "tool", "content": str(result)[:12000], "tool_name": name})
+                        continue
                     if name == "run_python":
                         result = yield from self.run_code(args.get("code", ""), attachments, approve)
                         messages.append({"role": "tool", "content": result, "tool_name": name})

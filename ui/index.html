@@ -282,6 +282,28 @@
   #settings { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 40;
               align-items: center; justify-content: center; }
   #settings.open { display: flex; }
+  #tools { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 40;
+           align-items: center; justify-content: center; }
+  #tools.open { display: flex; }
+  .tab { display: none; } .tab.on { display: block; }
+  .health li { align-items: flex-start; } .health .fix { color: var(--text); margin-top: 3px; font-size: 12px; }
+  .health li > span.st { flex: none; width: 22px; min-width: 0; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; width: 100%; margin-top: 4px; }
+  .bar i { display: block; height: 100%; background: var(--green); }
+  .lessons { font-size: 13px; margin: 4px 0 0; padding-left: 20px; width: 100%; }
+  .lessons li { display: list-item !important; border: 0 !important; padding: 2px 0 !important; margin: 0 !important; cursor: pointer; }
+  .lessons li:hover { color: var(--accent); }
+  .jobedit textarea { min-height: 54px !important; }
+  .jobedit select, .jobedit input[type=time], #learnlevel { background: var(--panel); color: var(--text);
+    border: 1px solid var(--line); border-radius: 8px; padding: 5px; }
+  .tidygroup { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; font-size: 13px; }
+  .tidygroup summary { cursor: pointer; display: flex; gap: 8px; align-items: center; }
+  .tidygroup input[type=text] { max-width: 240px; padding: 3px 6px !important; }
+  .tidygroup .names { color: var(--muted); margin: 6px 0 0 26px; }
+  .lessonbar { display: flex; gap: 10px; justify-content: center; align-items: center; margin: 4px 0 18px; flex-wrap: wrap; }
+  pre.diff { font-size: 12px; max-height: 360px; overflow: auto; }
+  pre.diff .add { color: var(--green); } pre.diff .del { color: var(--red); } pre.diff .hunk { color: var(--muted); }
+  .reportlink { font-size: 12px; color: var(--accent); cursor: pointer; margin-left: 6px; }
   .panel { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; width: min(640px, 94vw);
            max-height: 90vh; overflow-y: auto; padding: 20px 24px; }
   .panel h2 { margin: 0 0 4px; font-size: 18px; }
@@ -321,6 +343,7 @@
     <h1>Local AI</h1><select id="model" title="Switch model (only downloaded models are listed)"></select>
     <span id="version"></span>
     <button id="export" title="Save this chat as a web page in Downloads (print it to PDF from there)">⤓<span class="lbl"> Export</span></button>
+    <button id="toolsbtn" title="Learn a topic, tidy a folder, scheduled jobs">🧰<span class="lbl"> Tools</span></button>
     <button id="gear" title="Settings and memory">⚙️<span class="lbl"> Settings</span></button>
   </header>
   <div id="banner"></div>
@@ -333,6 +356,7 @@
         <button data-mode="research" title="Several searches, reads many pages, writes a detailed report">📚 Research</button>
         <button data-mode="files" title="Answer from the folders you added in Settings > My files">📂 My files</button>
         <button data-mode="agent" title="Give it a bigger job: it plans, searches, reads, calculates and makes files by itself">🤖 Do it for me</button>
+        <button data-mode="code" title="Coding helper: looks through a code folder you choose and suggests changes (you approve each one)">🧑‍💻 Code</button>
       </div>
       <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
       <button id="talk" class="maconly" title="Hands-free voice chat: talk, and hear the answer">🎙️ Talk</button>
@@ -343,7 +367,7 @@
     <div id="voicebar"><div id="orb"></div><div id="voicestatus"></div><button id="voiceend">End</button></div>
     <div id="pending"></div>
     <form id="form">
-      <button id="attach" type="button" title="Attach pictures, PDFs, Word or text files (or drag them onto the window)">📎</button>
+      <button id="attach" type="button" title="Attach pictures, PDFs, Word, text files or recordings (podcasts, voice memos, videos: transcribed on your Mac). Or drag them onto the window">📎</button>
       <input id="fileinput" type="file" multiple hidden>
       <button id="screenbtn" class="maconly" type="button" title="Look at my screen: attach a screenshot (or press Option+Shift+S in any app)">🖥️</button>
       <button id="mic" class="maconly" type="button" title="Speak a message (click again to stop)">🎤</button>
@@ -387,9 +411,61 @@
 </div>
 <div id="lightbox"><img alt=""></div>
 <div id="drop">Drop files to attach them</div>
+<div id="tools"><div class="panel">
+  <h2>🧰 Tools</h2>
+  <div class="row choice" id="tooltabs" style="margin-top:10px"><button class="pbtn on" data-v="learn">📚 Learn a topic</button>
+    <button class="pbtn maconly" data-v="tidy">🗂️ Tidy a folder</button><button class="pbtn" data-v="jobs">🌙 Scheduled jobs</button></div>
+  <div class="tab on" id="tab_learn">
+    <p class="help" style="margin-top:14px">Say what you'd like to learn. The AI plans a short course and teaches it one lesson
+      at a time, each ending with a quick quiz. Your progress is saved.</p>
+    <div class="row"><input type="text" id="learntopic" placeholder="e.g. investing basics, Spanish for holidays, how cars work">
+      <select id="learnlevel"><option value="beginner">Beginner</option><option value="some">Know a bit</option><option value="advanced">Advanced</option></select>
+      <button class="pbtn primary" id="learngo">Plan my course</button></div>
+    <p class="help" id="learnmsg" style="margin-top:6px"></p>
+    <ul class="listbox" id="courselist"></ul>
+  </div>
+  <div class="tab" id="tab_tidy">
+    <p class="help" style="margin-top:14px">Sorts the loose files in a folder (like Downloads or Desktop) into sub-folders.
+      You see the plan first, nothing moves until you click Tidy it, and you can undo it afterwards.</p>
+    <div class="row"><button class="pbtn" id="tidypick">Choose a folder…</button><b id="tidyfolder"></b></div>
+    <div class="row" style="margin-top:8px"><input type="text" id="tidyhow" placeholder="Any wishes? e.g. sort by year, keep work and personal apart (optional)">
+      <button class="pbtn primary" id="tidyplan">Suggest a plan</button></div>
+    <p class="help" id="tidymsg" style="margin-top:6px"></p>
+    <div id="tidyplanbox"></div>
+    <div class="row" id="tidyactions" style="display:none"><button class="pbtn primary" id="tidyapply">Tidy it</button>
+      <span class="help" style="margin:0">Untick a group to leave those files where they are. You can rename the folders.</span></div>
+    <div id="tidyundo" style="margin-top:8px"></div>
+  </div>
+  <div class="tab" id="tab_jobs">
+    <p class="help" style="margin-top:14px">Jobs the AI does by itself at set times, like "every Sunday evening, find the best
+      deals on running shoes under £100". Results appear in the 🌙 Scheduled jobs project, with a notification.
+      Local AI needs to be open (if the Mac was asleep, the job runs when it wakes, the same day).</p>
+    <ul class="listbox" id="joblist"></ul>
+    <div class="row"><button class="pbtn" id="jobadd">＋ Add a job</button></div>
+    <h3>Email results to (optional)</h3>
+    <div class="row"><input type="text" id="jobemail" placeholder="your@email.com: sent from the Mail app on this Mac"></div>
+    <div class="row" style="margin-top:12px"><button class="pbtn primary" id="jobsave">Save jobs</button><span class="help" id="jobmsg" style="margin:0"></span></div>
+  </div>
+  <div class="foot"><button class="pbtn" id="toolsclose">Close</button></div>
+</div></div>
 <div id="settings"><div class="panel">
   <h2>Settings</h2>
   <p class="help">Saved on your Mac. Changes apply to your next message.</p>
+
+  <div class="maconly">
+  <h3>🩺 Health check</h3>
+  <p class="help">Tests every feature on this Mac and says how to fix anything that isn't working (about a minute).
+    Mail, Reminders and Calendar may open briefly, and macOS may ask for permission: click OK.</p>
+  <div class="row"><button class="pbtn primary" id="healthrun">Check everything</button>
+    <button class="pbtn" id="reportbtn">🐞 Something went wrong</button></div>
+  <div id="reportbox" style="display:none;margin-top:8px">
+    <p class="help">Makes a short report for Claude to fix the problem: app version, settings, recent errors and the
+      log. No chats, files or memories are included. It's saved in Downloads/Local AI and copied, ready to paste.</p>
+    <div class="row"><input type="text" id="reportwhat" placeholder="What went wrong? (optional) e.g. pictures never finish">
+      <button class="pbtn primary" id="reportmake">Make report</button></div>
+  </div>
+  <ul class="listbox health" id="healthlist" style="margin-top:8px"></ul>
+  </div>
 
   <h3>Answer length</h3>
   <div class="row choice" id="lengths">
@@ -620,14 +696,29 @@ let think = localStorage.getItem("think") === "1";
 const HINTS = { auto: "The AI decides when to search", web: "Searches the web for every message",
                 research: "Detailed report from many web pages (takes a minute or two)",
                 files: "Answers from your own documents (add folders in Settings)",
-                agent: "Give it a whole job, e.g. 'compare the 5 best… and make me a spreadsheet' (takes a few minutes)" };
+                agent: "Give it a whole job, e.g. 'compare the 5 best… and make me a spreadsheet' (takes a few minutes)",
+                code: "Ask about or change the code in your folder" };
 function showControls() {
   document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   $("think").classList.toggle("on", think);
-  $("modehint").textContent = HINTS[mode] + (think ? " · thinks first" : "");
+  const h = $("modehint");
+  if (mode === "code") {
+    const f = (prefs.code_folder || "").replace(/\/+$/, "").split("/").pop();
+    h.innerHTML = f ? `🧑‍💻 Working in <b></b> · <a href="#" style="color:var(--accent)">change folder</a>` : `<a href="#" style="color:var(--accent)">Choose your code folder</a>`;
+    if (f) h.querySelector("b").textContent = f;
+    h.querySelector("a").onclick = e => { e.preventDefault(); pickCodeFolder(); };
+    return;
+  }
+  h.textContent = HINTS[mode] + (think ? " · thinks first" : "");
+}
+async function pickCodeFolder() {
+  if (remote()) return alertBanner("Choose the code folder on the Mac (🧑‍💻 Code, then 'choose folder').");
+  const r = await (await fetch("/api/code/folder", {method: "POST"})).json();
+  prefs.code_folder = r.path; showControls();
 }
 document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
-  mode = b.dataset.mode; localStorage.setItem("mode", mode); showControls(); input.focus(); });
+  mode = b.dataset.mode; localStorage.setItem("mode", mode); showControls(); input.focus();
+  if (mode === "code" && !prefs.code_folder && !remote()) pickCodeFolder(); });
 $("think").onclick = () => { think = !think; localStorage.setItem("think", think ? "1" : "0"); showControls(); input.focus(); };
 showControls();
 
@@ -783,11 +874,31 @@ function aiView(turn, isLast) {
     b.prepend(t);
   }
   for (const c of turn.code || []) b.appendChild(codeCard(c, turn));
+  const codeTools = (turn.tools || []).filter(t => ["list_files", "read_file", "search_code"].includes(t.name));
+  if (codeTools.length) {
+    const d = document.createElement("details"); d.className = "tools"; d.open = !!turn.live;
+    const reads = codeTools.filter(t => t.name === "read_file").length;
+    d.innerHTML = `<summary>🧑‍💻 Looked through the code${reads ? ` (read ${reads} file${reads === 1 ? "" : "s"})` : ""}</summary>`;
+    for (const t of codeTools) {
+      const line = document.createElement("div"); line.className = "tool";
+      line.textContent = t.name === "read_file" ? `Read: ${t.args.path || ""}` : t.name === "search_code" ? `Searched for: ${t.args.text || ""}` : `Listed: ${t.args.folder || "the project"}`;
+      d.appendChild(line);
+    }
+    b.appendChild(d);
+  }
+  for (const c of turn.changes || []) b.appendChild(changeCard(c, turn));
   const body = document.createElement("div"); body.className = "body";
   if (turn.content) body.innerHTML = md(turn.content);
   else if (turn.live) body.innerHTML = `<span class="typing">${esc(turn.stage || "…")}</span>`;
   else if (!turn.error) body.innerHTML = `<span class="typing">(no answer)</span>`;
-  if (turn.error) body.insertAdjacentHTML("beforeend", `<p class="error">${esc(turn.error)}</p>`);
+  if (turn.error) {
+    body.insertAdjacentHTML("beforeend", `<p class="error">${esc(turn.error)}</p>`);
+    if (!remote() && !turn.live) {
+      const a = document.createElement("a"); a.className = "reportlink"; a.textContent = "🐞 Report this problem";
+      a.onclick = () => makeReport("This error appeared in a chat: " + turn.error, a);
+      body.lastElementChild.appendChild(a);
+    }
+  }
   if (turn.stopped) body.insertAdjacentHTML("beforeend", `<p class="note">Stopped.</p>`);
   b.appendChild(body);
   if (!turn.live) {
@@ -871,6 +982,45 @@ async function readAloud(text, btn) {
   } else { stopReading(); alertBanner("Reading aloud isn't available here."); }
 }
 
+function changeCard(c, turn) {
+  const card = document.createElement("div"); card.className = "codecard";
+  card.innerHTML = `<div class="head">📝 <b></b> <code></code></div>`;
+  card.querySelector("b").textContent = c.new ? "New file:" : "Change to";
+  card.querySelector("code").textContent = c.path;
+  if (c.reason) { const r = document.createElement("div"); r.style.cssText = "color:var(--muted);font-size:13px;margin:4px 0"; r.textContent = c.reason; card.appendChild(r); }
+  const pre = document.createElement("pre"); pre.className = "diff";
+  for (const line of (c.diff || "").split("\n")) {
+    const sp = document.createElement("span");
+    sp.className = line.startsWith("+++") || line.startsWith("---") ? "hunk" : line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : line.startsWith("@@") ? "hunk" : "";
+    sp.textContent = line + "\n"; pre.appendChild(sp);
+  }
+  card.appendChild(pre);
+  if (c.waiting && turn.live) {
+    const ask = document.createElement("div"); ask.className = "ask";
+    const decide = run => { c.waiting = false; c.decided = run; fetch("/api/approve", {method: "POST", body: JSON.stringify({id: c.id, run})}); renderLast(); };
+    ask.append(Object.assign(button("✓ Apply", () => decide(true)), {className: "run"}), button("Skip", () => decide(false)));
+    ask.insertAdjacentHTML("beforeend", '<span style="color:var(--muted)">The old version is kept, so you can undo it.</span>');
+    card.appendChild(ask);
+  } else if (c.applied && !c.undone) {
+    const done = document.createElement("div"); done.className = "skipped"; done.textContent = "✓ Saved ";
+    const u = document.createElement("a"); u.className = "reportlink"; u.textContent = "Undo";
+    u.onclick = async () => {
+      const r = await (await fetch("/api/code/undo", {method: "POST", body: JSON.stringify({id: c.undo})})).json();
+      if (r.error) return alertBanner(r.error);
+      c.undone = true; done.textContent = "↩︎ Undone: the file is back as it was";
+    };
+    if (!remote()) done.appendChild(u);
+    card.appendChild(done);
+  } else if (c.undone) {
+    card.insertAdjacentHTML("beforeend", '<div class="skipped">↩︎ Undone</div>');
+  } else if (c.applied === false) {
+    card.insertAdjacentHTML("beforeend", `<div class="skipped">${c.error ? "Couldn't save: " + esc(c.error) : "Skipped"}</div>`);
+  } else if (turn.live) {
+    card.insertAdjacentHTML("beforeend", `<div class="skipped">${c.decided ? "Saving…" : "…"}</div>`);
+  }
+  return card;
+}
+
 function codeCard(c, turn) {
   const card = document.createElement("div"); card.className = "codecard";
   card.innerHTML = `<div class="head">🧮 <b>Python code</b> the AI wants to run</div><pre><code></code></pre>`;
@@ -910,6 +1060,7 @@ function render() {
     return;
   }
   turns.forEach((t, i) => log.appendChild(t.role === "user" ? userView(t, i) : aiView(t, i === turns.length - 1)));
+  const lb = lessonBar(); if (lb) log.appendChild(lb);
 }
 function renderLast() {
   const last = log.lastElementChild, turn = turns[turns.length - 1];
@@ -961,8 +1112,8 @@ async function askAI(extra, shownFiles) {
       else if (ev.type === "tool") {
         turn.tools.push({name: ev.name, args: ev.args});
         if (ev.name === "remember") { draw(true); continue; }
-        if (mode === "auto" || mode === "agent") turn.content = "";
-        turn.stage = ev.name === "fetch_page" ? "Reading pages…" : ev.name === "search_my_files" ? "Searching your files…" : ev.name === "make_picture" ? "Making the picture…" : ev.name === "save_file" ? "Saving the file…" : ev.name.startsWith("add_") ? "Adding it…" : "Searching…";
+        if (["auto", "agent", "code"].includes(turn.mode)) turn.content = "";
+        turn.stage = ["list_files", "read_file", "search_code"].includes(ev.name) ? "Reading the code…" : ev.name === "fetch_page" ? "Reading pages…" : ev.name === "search_my_files" ? "Searching your files…" : ev.name === "make_picture" ? "Making the picture…" : ev.name === "save_file" ? "Saving the file…" : ev.name.startsWith("add_") ? "Adding it…" : "Searching…";
       }
       else if (ev.type === "error") turn.error = ev.text;
       else if (ev.type === "found") turn.found = ev.files;
@@ -974,6 +1125,12 @@ async function askAI(extra, shownFiles) {
       else if (ev.type === "attached") { const u = turns[turns.length - 2]; if (u && u.role === "user") { u.attachments = ev.files; render(); } }
       else if (ev.type === "saved") (turn.saved = turn.saved || []).push(ev);
       else if (ev.type === "approve") { turn.code.push({id: ev.id, code: ev.code, waiting: true}); turn.stage = "Waiting for you to run or skip the code…"; }
+      else if (ev.type === "change") { turn.content = ""; (turn.changes = turn.changes || []).push({...ev, waiting: true}); turn.stage = "Waiting for you to apply or skip the change…"; }
+      else if (ev.type === "change_result") {
+        const c = (turn.changes || []).find(c => c.id === ev.id);
+        if (c) { Object.assign(c, ev); c.waiting = false; }
+        turn.stage = "…";
+      }
       else if (ev.type === "code_result") {
         const c = turn.code.find(c => c.id === ev.id);
         if (c) { Object.assign(c, ev); c.waiting = false; }
@@ -1113,13 +1270,15 @@ $("lightbox").onclick = () => $("lightbox").classList.remove("open");
 
 // ---------- attaching files ----------
 let pending = [];  // {name, id?, pages?, chars?, error?}
+const AUDIO = /\.(mp3|m4a|wav|aac|aiff?|flac|ogg|opus|caf|mp4|mov|m4v|webm|amr|3gp)$/i;
 function sizeLabel(f) { return f.pages ? `${f.pages} page${f.pages === 1 ? "" : "s"}` : f.chars ? `${Math.max(1, Math.round(f.chars / 1000))}k chars` : ""; }
 function chipEl(f, onRemove) {
   const c = document.createElement("div"); c.className = "chip" + (f.error ? " err" : "");
-  c.innerHTML = (f.kind === "image" && f.id ? `<img src="/api/file/${f.id}" alt="">` : /^(📺|🔗)/u.test(f.name || "") ? "" : "📄 ") + "<span></span><small></small>";
+  const audio = f.kind === "audio" || AUDIO.test(f.name || "") && !f.chars;
+  c.innerHTML = (f.kind === "image" && f.id ? `<img src="/api/file/${f.id}" alt="">` : /^(📺|🔗)/u.test(f.name || "") ? "" : audio ? "🎵 " : "📄 ") + "<span></span><small></small>";
   c.title = f.error || f.name;
   c.querySelector("span").textContent = f.name;
-  c.querySelector("small").textContent = f.error ? "can't read" : !f.id ? "reading…" : f.kind === "image" ? "picture" : sizeLabel(f);
+  c.querySelector("small").textContent = f.error ? "can't read" : !f.id ? (audio ? "uploading…" : "reading…") : f.kind === "image" ? "picture" : audio ? "recording: transcribed when you send" : sizeLabel(f);
   if (onRemove) c.appendChild(button("✕", onRemove, "Remove"));
   return c;
 }
@@ -1130,7 +1289,8 @@ function drawPending() {
 function addFiles(list) {
   for (const file of list) {
     const p = {name: file.name}; pending.push(p);
-    if (file.size > 50 * 1024 * 1024) { p.error = "That file is too big (the limit is 50 MB)."; continue; }
+    const limit = AUDIO.test(file.name) ? 150 : 50;
+    if (file.size > limit * 1024 * 1024) { p.error = `That file is too big (the limit is ${limit} MB).`; continue; }
     const r = new FileReader();
     r.onload = async () => {
       try {
@@ -1452,6 +1612,7 @@ $("saveset").onclick = async () => {
 };
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && $("settings").classList.contains("open")) $("settings").classList.remove("open");
+  if (e.key === "Escape") $("tools").classList.remove("open");
   if (e.key === "Escape") { $("projmodal").style.display = "none"; $("lightbox").classList.remove("open"); }
   if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); openSettings(); }  // Cmd+, opens settings
 });
@@ -1637,6 +1798,241 @@ $("projdelete").onclick = async () => {
   $("projmodal").style.display = "none"; currentProject = null; currentId = null; turns = []; render(); loadSidebar();
 };
 
+// ---------- 🩺 health check + 🐞 problem report ----------
+const HEALTH_ICON = {ok: "✅", warn: "⚠️", fail: "❌", skip: "➖"};
+$("healthrun").onclick = async () => {
+  const btn = $("healthrun"), ul = $("healthlist");
+  if (btn.disabled) return;
+  btn.disabled = true; btn.textContent = "Checking…"; ul.innerHTML = "";
+  const wait = document.createElement("li"); wait.innerHTML = "<span>⏳ Running the checks…</span>";
+  let fails = 0, warns = 0;
+  try {
+    ul.appendChild(wait);
+    const res = await fetch("/api/health", {method: "POST"});
+    for await (const r of ndjson(res)) {
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="st"></span><span><b></b><small></small></span>`;
+      li.querySelector(".st").textContent = HEALTH_ICON[r.state] || "•";
+      li.querySelector("b").textContent = r.name; li.querySelector("small").textContent = r.detail;
+      if (r.fix && r.state !== "ok") { const f = document.createElement("div"); f.className = "fix"; f.textContent = "👉 " + r.fix; li.children[1].appendChild(f); }
+      ul.insertBefore(li, wait);
+      fails += r.state === "fail"; warns += r.state === "warn";
+    }
+    wait.innerHTML = `<span><b>${fails ? `❌ ${fails} problem${fails > 1 ? "s" : ""} found` : warns ? "⚠️ Working, with " + warns + " thing" + (warns > 1 ? "s" : "") + " to look at" : "✅ Everything's working"}</b>${fails ? "<small>Try the 👉 fixes, then check again. Still stuck? Click 🐞 Something went wrong and send the report to Claude.</small>" : ""}</span>`;
+    ul.appendChild(wait);
+  } catch { wait.innerHTML = "<span>Couldn't run the checks. Quit and reopen Local AI.</span>"; }
+  btn.disabled = false; btn.textContent = "Check again";
+};
+$("reportbtn").onclick = () => { const b = $("reportbox"); b.style.display = b.style.display === "none" ? "" : "none"; $("reportwhat").focus(); };
+async function makeReport(what, el) {
+  try {
+    const r = await (await fetch("/api/report", {method: "POST", body: JSON.stringify({what})})).json();
+    if (r.error) return alertBanner(r.error);
+    const msg = `🐞 Report saved as Downloads/Local AI/${r.name} and copied. Paste it (Cmd+V) into your chat with Claude.`;
+    if (el) el.textContent = "🐞 Report saved and copied: paste it to Claude"; alertBanner(msg);
+    return r;
+  } catch { alertBanner("Couldn't make the report."); }
+}
+$("reportmake").onclick = async () => {
+  $("reportmake").disabled = true;
+  const r = await makeReport($("reportwhat").value.trim());
+  $("reportmake").disabled = false;
+  if (r) { $("reportbox").querySelector(".help").textContent = `Done: saved as Downloads/Local AI/${r.name} and copied. Paste it (Cmd+V) into your chat with Claude.`; $("reportwhat").value = ""; }
+};
+
+// ---------- 🧰 tools: learn, tidy, scheduled jobs ----------
+let courseList = [];
+async function loadCourses() { try { courseList = await (await fetch("/api/courses")).json(); } catch { courseList = []; } return courseList; }
+function openTools(tab) {
+  $("tools").classList.add("open");
+  showTab(tab || chosen("tooltabs") || "learn");
+}
+function showTab(t) {
+  choose("tooltabs", t);
+  document.querySelectorAll("#tools .tab").forEach(x => x.classList.toggle("on", x.id === "tab_" + t));
+  if (t === "learn") drawCourses(); else if (t === "jobs") loadJobs(); else if (t === "tidy") drawTidyUndo();
+}
+document.querySelectorAll("#tooltabs .pbtn").forEach(b => b.onclick = () => showTab(b.dataset.v));
+$("toolsbtn").onclick = () => openTools();
+$("toolsclose").onclick = () => $("tools").classList.remove("open");
+$("tools").onclick = e => { if (e.target.id === "tools") $("tools").classList.remove("open"); };
+
+// learn
+async function drawCourses() {
+  const ul = $("courselist"); await loadCourses(); ul.innerHTML = "";
+  for (const c of courseList) {
+    const done = c.done.length, n = c.lessons.length, next = c.lessons.findIndex((_, i) => !c.done.includes(i));
+    const li = document.createElement("li");
+    li.innerHTML = `<span><b></b><small></small><div class="bar"><i style="width:${Math.round(100 * done / n)}%"></i></div></span>`;
+    li.querySelector("b").textContent = "📚 " + c.title;
+    li.querySelector("small").textContent = done === n ? `Finished! All ${n} lessons done 🎉` : `${done} of ${n} lessons done · next: ${c.lessons[next].title}`;
+    if (next >= 0) li.appendChild(Object.assign(button(c.chats?.[next] ? "▶ Continue" : done ? "▶ Next lesson" : "▶ Start", () => startLesson(c, next)), {className: "pbtn primary"}));
+    const ol = document.createElement("ol"); ol.className = "lessons"; ol.style.display = "none";
+    c.lessons.forEach((l, i) => {
+      const x = document.createElement("li"); x.textContent = (c.done.includes(i) ? "✓ " : "") + l.title; x.title = l.goal;
+      x.onclick = () => startLesson(c, i); ol.appendChild(x);
+    });
+    li.appendChild(Object.assign(button("Lessons", () => ol.style.display = ol.style.display === "none" ? "" : "none"), {className: "pbtn"}));
+    const del = Object.assign(button("✕", async () => {
+      if (del.textContent !== "Delete?") { del.textContent = "Delete?"; return; }
+      await fetch("/api/course/delete", {method: "POST", body: JSON.stringify({id: c.id})}); drawCourses(); loadSidebar();
+    }, "Delete this course and its project (lesson chats are kept)"), {className: "pbtn danger"});
+    li.append(del, ol); ul.appendChild(li);
+  }
+  if (!courseList.length) ul.innerHTML = '<li style="color:var(--muted)"><span>No courses yet.</span></li>';
+}
+$("learngo").onclick = async () => {
+  const topic = $("learntopic").value.trim(); if (!topic || $("learngo").disabled) return;
+  $("learngo").disabled = true; $("learnmsg").textContent = "Planning your course… (about half a minute)";
+  try {
+    const c = await (await fetch("/api/course/new", {method: "POST", body: JSON.stringify({topic, level: $("learnlevel").value})})).json();
+    if (c.error) throw new Error(c.error);
+    $("learntopic").value = ""; $("learnmsg").textContent = `✓ "${c.title}": ${c.lessons.length} lessons. Click ▶ Start when you're ready.`;
+    await drawCourses(); loadSidebar();
+  } catch (e) { $("learnmsg").textContent = "⚠️ " + e.message; }
+  $("learngo").disabled = false;
+};
+$("learntopic").onkeydown = e => { if (e.key === "Enter") $("learngo").click(); };
+async function startLesson(c, n) {
+  if (busy) return alertBanner("Wait for the current answer to finish first.");
+  $("tools").classList.remove("open");
+  const existing = c.chats?.[n];
+  currentProject = c.project_id;
+  if (existing) { await loadSidebar(); return openChat(existing); }
+  enterProject(c.project_id);
+  mode = "auto"; localStorage.setItem("mode", mode); showControls();
+  await askAI({text: `📖 Lesson ${n + 1} of ${c.lessons.length}: ${c.lessons[n].title}`, mode: "auto"});
+  if (currentId) {
+    await fetch("/api/course/update", {method: "POST", body: JSON.stringify({id: c.id, chat: [n, currentId]})});
+    await loadCourses(); render();
+  }
+}
+function lessonBar() {
+  const first = turns.find(t => t.role === "user"); if (!first || busy) return null;
+  const m = /^📖 Lesson (\d+) of (\d+):/u.exec(first.content || ""); if (!m) return null;
+  const c = courseList.find(c => c.project_id === currentProject); if (!c) return null;
+  const n = +m[1] - 1, last = n >= c.lessons.length - 1;
+  const bar = document.createElement("div"); bar.className = "lessonbar";
+  const done = c.done.includes(n);
+  const next = Object.assign(button(last ? (done ? "🎉 Course finished" : "✓ Done: finish the course") : "✓ Done: next lesson", async () => {
+    await fetch("/api/course/update", {method: "POST", body: JSON.stringify({id: c.id, done: n})});
+    await loadCourses();
+    const fresh = courseList.find(x => x.id === c.id);
+    if (last) { alertBanner(`🎉 You finished "${c.title}"!`); render(); } else startLesson(fresh, n + 1);
+  }), {className: "pbtn primary"});
+  bar.appendChild(next);
+  bar.appendChild(Object.assign(button("📚 All lessons", () => openTools("learn")), {className: "pbtn"}));
+  return bar;
+}
+
+// tidy a folder
+let tidyPath = "", tidyPlan = null;
+$("tidypick").onclick = async () => {
+  const r = await (await fetch("/api/organise/pick", {method: "POST"})).json();
+  if (r.path) { tidyPath = r.path; $("tidyfolder").textContent = r.path.replace(/\/+$/, "").split("/").pop(); $("tidyplanbox").innerHTML = ""; $("tidyactions").style.display = "none"; $("tidymsg").textContent = ""; }
+};
+$("tidyplan").onclick = async () => {
+  if (!tidyPath) return $("tidypick").click();
+  if ($("tidyplan").disabled) return;
+  $("tidyplan").disabled = true; $("tidymsg").textContent = "Looking at your files… (up to a minute)"; $("tidyplanbox").innerHTML = ""; $("tidyactions").style.display = "none";
+  try {
+    const p = await (await fetch("/api/organise/plan", {method: "POST", body: JSON.stringify({path: tidyPath, how: $("tidyhow").value})})).json();
+    if (p.error) throw new Error(p.error);
+    tidyPlan = p; drawTidyPlan();
+    $("tidymsg").textContent = `${p.count} files into ${Object.keys(p.groups).length} folders. Check the plan:`;
+  } catch (e) { $("tidymsg").textContent = "⚠️ " + e.message; }
+  $("tidyplan").disabled = false;
+};
+function drawTidyPlan() {
+  const box = $("tidyplanbox"); box.innerHTML = "";
+  for (const [folder, names] of Object.entries(tidyPlan.groups)) {
+    const d = document.createElement("details"); d.className = "tidygroup";
+    d.innerHTML = `<summary><input type="checkbox" checked> 📁 <input type="text"> <small style="color:var(--muted)"></small></summary><div class="names"></div>`;
+    d.querySelector("input[type=text]").value = folder; d.dataset.orig = folder;
+    d.querySelector("small").textContent = `${names.length} file${names.length > 1 ? "s" : ""}${tidyPlan.existing.includes(folder) ? " (folder already exists)" : ""}`;
+    d.querySelector(".names").textContent = names.join(" · ");
+    d.querySelectorAll("summary input").forEach(i => i.onclick = e => e.stopPropagation());
+    d.querySelector("input[type=text]").onkeydown = e => { if (e.key === " ") e.stopPropagation(); };
+    box.appendChild(d);
+  }
+  $("tidyactions").style.display = "";
+}
+$("tidyapply").onclick = async () => {
+  const groups = {};
+  document.querySelectorAll("#tidyplanbox .tidygroup").forEach(d => {
+    if (!d.querySelector("input[type=checkbox]").checked) return;
+    const name = d.querySelector("input[type=text]").value.trim() || d.dataset.orig;
+    groups[name] = (groups[name] || []).concat(tidyPlan.groups[d.dataset.orig]);
+  });
+  const r = await (await fetch("/api/organise/apply", {method: "POST", body: JSON.stringify({path: tidyPath, groups})})).json();
+  if (r.error) return $("tidymsg").textContent = "⚠️ " + r.error;
+  $("tidyplanbox").innerHTML = ""; $("tidyactions").style.display = "none";
+  $("tidymsg").textContent = `✓ Moved ${r.moved} file${r.moved === 1 ? "" : "s"}.`;
+  drawTidyUndo();
+};
+async function drawTidyUndo() {
+  const box = $("tidyundo"); box.innerHTML = "";
+  let last = {};
+  try { last = await (await fetch("/api/organise/last")).json(); } catch {}
+  if (!last.id) return;
+  const n = last.moves.length, name = last.folder.split("/").pop();
+  box.innerHTML = `<span class="help" style="margin:0">Last tidy-up: ${n} file${n === 1 ? "" : "s"} in <b></b>. </span>`;
+  box.querySelector("b").textContent = name;
+  box.appendChild(Object.assign(button("↩︎ Undo it", async () => {
+    const r = await (await fetch("/api/organise/undo", {method: "POST", body: JSON.stringify({id: last.id})})).json();
+    $("tidymsg").textContent = r.error ? "⚠️ " + r.error : `↩︎ Put ${r.back} file${r.back === 1 ? "" : "s"} back.`;
+    drawTidyUndo();
+  }), {className: "pbtn"}));
+}
+
+// scheduled jobs
+let jobEdit = [], jobRuns = {};
+const WHEN = [["daily", "Every day"], ["weekdays", "Weekdays"], ["mon", "Mondays"], ["tue", "Tuesdays"], ["wed", "Wednesdays"],
+              ["thu", "Thursdays"], ["fri", "Fridays"], ["sat", "Saturdays"], ["sun", "Sundays"]];
+async function loadJobs() {
+  const j = await (await fetch("/api/jobs")).json();
+  jobEdit = j.jobs; jobRuns = j.runs; $("jobemail").value = j.email || ""; $("jobmsg").textContent = "";
+  drawJobs(j.running || []);
+}
+function drawJobs(running = []) {
+  const ul = $("joblist"); ul.innerHTML = "";
+  jobEdit.forEach((job, i) => {
+    const li = document.createElement("li"); li.className = "jobedit"; li.style.display = "block";
+    li.innerHTML = `<textarea placeholder="What should it do? e.g. Find this week's best deals on running shoes under £100 and compare them in a table"></textarea>
+      <div class="row" style="margin-top:6px"><select class="when">${WHEN.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select> at
+      <input type="time" class="time"> <select class="how"><option value="research">📚 Research the web</option><option value="agent">🤖 Do it for me (can make files)</option></select>
+      <label class="switch" style="margin:0"><input type="checkbox" class="email"> Email me</label>
+      <label class="switch" style="margin:0"><input type="checkbox" class="on"> On</label></div>
+      <div class="row" style="margin-top:6px"><small class="last" style="flex:1"></small></div>`;
+    const q = c => li.querySelector(c);
+    q("textarea").value = job.task; q(".when").value = job.when; q(".time").value = job.time; q(".how").value = job.mode === "agent" ? "agent" : "research";
+    q(".email").checked = !!job.email; q(".on").checked = job.enabled !== false;
+    q("textarea").oninput = () => job.task = q("textarea").value;
+    q(".when").onchange = () => job.when = q(".when").value; q(".time").onchange = () => job.time = q(".time").value;
+    q(".how").onchange = () => job.mode = q(".how").value; q(".email").onchange = () => job.email = q(".email").checked;
+    q(".on").onchange = () => job.enabled = q(".on").checked;
+    const run = jobRuns[job.id];
+    q(".last").textContent = running.includes(job.id) ? "⏳ Running now…" : run ? `Last run ${run.last}: ${run.error ? "⚠️ " + run.error : "✓ done"}` : job.id ? "Not run yet" : "New: click Save jobs";
+    if (run?.chat_id && !running.includes(job.id)) q(".row:last-child").appendChild(Object.assign(button("Open result", async () => {
+      $("tools").classList.remove("open"); currentProject = null; await openChat(run.chat_id); }), {className: "pbtn"}));
+    if (job.id) q(".row:last-child").appendChild(Object.assign(button("▶ Run now", async () => {
+      await fetch("/api/jobs/run", {method: "POST", body: JSON.stringify({id: job.id})});
+      q(".last").textContent = "⏳ Running now… (you'll get a notification; the result appears in 🌙 Scheduled jobs)";
+    }, "Run this job now (it waits if the AI is busy)"), {className: "pbtn"}));
+    q(".row:last-child").appendChild(Object.assign(button("✕", () => { jobEdit.splice(i, 1); drawJobs(running); }, "Delete this job"), {className: "pbtn danger"}));
+    ul.appendChild(li);
+  });
+  if (!jobEdit.length) ul.innerHTML = '<li style="color:var(--muted)"><span>No jobs yet.</span></li>';
+}
+$("jobadd").onclick = () => { jobEdit.push({task: "", when: "daily", time: "21:00", mode: "research", email: false, enabled: true}); drawJobs(); $("joblist").lastElementChild.querySelector("textarea").focus(); };
+$("jobsave").onclick = async () => {
+  const email = $("jobemail").value.trim();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return $("jobmsg").textContent = "⚠️ That email address doesn't look right.";
+  if (jobEdit.some(j => j.email && j.task.trim()) && !email) return $("jobmsg").textContent = "⚠️ Type your email address below for 'Email me'.";
+  await fetch("/api/jobs", {method: "POST", body: JSON.stringify({jobs: jobEdit, job_email: email})});
+  await loadJobs(); $("jobmsg").textContent = "✓ Saved";
+};
+
 // ---------- writing helper window (?writer=1) ----------
 const writerMode = new URLSearchParams(location.search).has("writer");
 let writerAuto = false, writerBusy = false;
@@ -1668,7 +2064,7 @@ $("w_copy").onclick = () => { const t = $("w_out").value; if (t) { navigator.cli
 $("w_permlink").onclick = e => { e.preventDefault(); fetch("/api/writer/permission", {method: "POST"}); };
 if (writerMode) { document.body.classList.add("writer"); loadWriter(); }
 
-if (!writerMode) { render(); loadSidebar(); checkStatus(); checkBriefing(); } loadPrefs().then(() => { fillPersonas(); applyTheme(prefs.theme || "dark"); });
+if (!writerMode) { render(); loadSidebar(); checkStatus(); checkBriefing(); loadCourses().then(() => { if (turns.length) render(); }); } loadPrefs().then(() => { fillPersonas(); applyTheme(prefs.theme || "dark"); showControls(); });
 </script>
 </body>
 </html>

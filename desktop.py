@@ -202,7 +202,7 @@ def main():
         return
     window = webview.create_window("Local AI", url, width=1000, height=760, min_size=(480, 420))
 
-    def pick():
+    def pick(prompt=None):
         r = window.create_file_dialog(webview.FOLDER_DIALOG)
         return (r[0] if isinstance(r, (list, tuple)) else r) if r else None
     app.pick_folder_hook = pick

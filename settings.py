@@ -30,6 +30,9 @@ DEFAULTS = {
     "screen_key": True,           # Option+Shift+S: screenshot into a new message (Mac)           # Option+Shift+Space opens the writing helper (Mac)
     "auto_memory": True,          # pick up facts about the user without being asked
     "auto_backup": True,          # weekly backup to iCloud Drive (or Downloads)
+    "jobs": [],                   # scheduled jobs (see jobs.py)
+    "job_email": "",              # where scheduled jobs email their results (the user's own address)
+    "code_folder": "",            # the folder the coding helper works in
     "briefing": {"enabled": False, "time": "07:30", "topics": "World news, UK news, Technology",
                  "location": ""},
     "personas": [
@@ -64,7 +67,15 @@ def update(changes):
         s["temperature"] = round(min(1.5, max(0.0, float(changes["temperature"]))), 2)
     if changes.get("answer_length") in LENGTHS:
         s["answer_length"] = changes["answer_length"]
-    if changes.get("default_mode") in ("auto", "web", "research", "files"):
+    if isinstance(changes.get("jobs"), list):
+        import jobs
+        s["jobs"] = jobs.clean(changes["jobs"])
+    if isinstance(changes.get("job_email"), str):
+        e = changes["job_email"].strip()[:120]
+        s["job_email"] = e if not e or re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", e) else s["job_email"]
+    if isinstance(changes.get("code_folder"), str) and len(changes["code_folder"]) < 1000:
+        s["code_folder"] = changes["code_folder"]
+    if changes.get("default_mode") in ("auto", "web", "research", "files", "agent"):
         s["default_mode"] = changes["default_mode"]
     if isinstance(changes.get("use_memory"), bool):
         s["use_memory"] = changes["use_memory"]

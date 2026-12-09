@@ -108,6 +108,17 @@ def save(name, data, read_text=True):
         if not converted:
             raise FileError("Couldn't open this photo. Open it in Preview and use File > Export as JPEG.")
         data, ext = converted, ".jpg"
+    import transcribe
+    if ext in transcribe.AUDIO_TYPES:  # a recording: kept as-is, and turned into text when the message is sent
+        if len(data) > transcribe.MAX_MB * 1024 * 1024:
+            raise FileError(f"That recording is too big (the limit is {transcribe.MAX_MB} MB).")
+        if len(data) < 1000:
+            raise FileError("This recording looks empty.")
+        item = {"id": uuid.uuid4().hex, "name": name, "kind": "audio", "chars": 0, "pages": None, "created": time.time()}
+        DIR.mkdir(parents=True, exist_ok=True)
+        (DIR / f"{item['id']}{ext}").write_bytes(data)
+        write_json(f"files/{item['id']}.json", {**item, "text": "", "audio": f"{item['id']}{ext}"})
+        return item
     if ext in IMAGE_TYPES:
         if len(data) < 32:
             raise FileError("This picture looks empty or damaged.")
@@ -142,7 +153,22 @@ def load(file_id):
 
 def delete(file_id):
     if re.fullmatch(r"[0-9a-f]{32}", file_id or ""):
+        f = load(file_id)
+        if f and f.get("audio"):
+            (DIR / f["audio"]).unlink(missing_ok=True)
         (DIR / f"{file_id}.json").unlink(missing_ok=True)
+
+
+def set_transcript(file_id, text):
+    """Store a recording's transcript as its text, and delete the audio (it isn't needed any more)."""
+    f = load(file_id)
+    if not f:
+        return None
+    if f.get("audio"):
+        (DIR / f["audio"]).unlink(missing_ok=True)
+    f.update(text=text, chars=len(text), audio=None, kind="doc")
+    write_json(f"files/{file_id}.json", f)
+    return f
 
 
 def _chunks(text, size=1500):

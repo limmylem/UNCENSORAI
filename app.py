@@ -14,16 +14,22 @@ from pathlib import Path
 import backup
 import briefing
 import chats
+import codehelp
+import courses
 import docs
 import files
+import health
+import jobs
 import library
 import links
 import memory
+import organise
 import phone
 import pictures
 import projects
 import settings
 import speech
+import transcribe
 import voice
 from brain import CONFIG, HERE, PERSONAL, Brain
 
@@ -40,7 +46,8 @@ writer_done_hook = None        # set by the Mac app: hides the writing helper wi
 window_hooks = {}              # set by the Mac app: "hide" / "show" the main window (for screenshots)
 # things a phone may not do: they act on the Mac itself (microphone, speakers, Finder, downloads, models, phone settings)
 MAC_ONLY = ("/api/screenshot", "/api/writer", "/api/phone", "/api/voice/", "/api/speak", "/api/pick_folder", "/api/open", "/api/library/add", "/api/backup",
-            "/api/library/remove", "/api/model/delete", "/api/pull", "/api/export")
+            "/api/library/remove", "/api/model/delete", "/api/pull", "/api/export", "/api/organise", "/api/code/",
+            "/api/health", "/api/report")
 
 
 def index_all():
@@ -60,12 +67,12 @@ def allowed_file(path):
     return docs.inside_folder(p) or any(p.is_relative_to(Path(f["path"]).resolve()) for f in library.folders())
 
 
-def pick_folder():
+def pick_folder(prompt="Choose a folder for Local AI to search"):
     if pick_folder_hook:
-        return pick_folder_hook()
+        return pick_folder_hook(prompt)
     if sys.platform == "darwin":
-        r = subprocess.run(["osascript", "-e", 'POSIX path of (choose folder with prompt "Choose a folder for '
-                            'Local AI to search")'], capture_output=True, text=True)
+        r = subprocess.run(["osascript", "-e", f'POSIX path of (choose folder with prompt "{prompt}")'],
+                           capture_output=True, text=True)
         return r.stdout.strip() or None
     return None
 
@@ -201,6 +208,14 @@ class Handler(BaseHTTPRequestHandler):
                             "auto": writer.trusted()})
         elif self.path == "/api/briefing":
             self.send_json(briefing.latest())
+        elif self.path == "/api/courses":
+            self.send_json(courses.all_courses())
+        elif self.path == "/api/jobs":
+            st = settings.get()
+            self.send_json({"jobs": st.get("jobs", []), "email": st.get("job_email", ""), "runs": jobs.all_states(),
+                            "running": sorted(jobs.running)})
+        elif self.path == "/api/organise/last":
+            self.send_json(organise.last() or {})
         elif self.path.startswith("/api/download?"):
             path = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("path", [""])[0]
             if not allowed_file(path):
@@ -224,8 +239,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
-        if length > 80 * 1024 * 1024:
-            self.send_json({"error": "That file is too big (the limit is 50 MB)."}, 413)
+        if length > 220 * 1024 * 1024:
+            self.send_json({"error": "That file is too big."}, 413)
             return
         data = json.loads(self.rfile.read(length) or b"{}")
         if not self.allowed():
@@ -270,7 +285,79 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self.send_json({"error": f"Couldn't read that file ({e})."}, 400)
         elif self.path == "/api/settings":
+            if self.remote:  # only the Mac itself chooses which folder the coding helper may change
+                data.pop("code_folder", None)
             self.send_json(settings.update(data))
+        elif self.path == "/api/health":
+            self.start_stream()
+            try:
+                for r in health.run_all(health_context()):
+                    self.emit(r)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        elif self.path == "/api/report":
+            try:
+                path, _ = health.report(health_context(), str(data.get("what", "")))
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", "-R", str(path)])
+                self.send_json({"ok": True, "path": str(path), "name": path.name})
+            except Exception as e:
+                self.send_json({"error": f"Couldn't make the report ({e})."}, 500)
+        elif self.path == "/api/course/new":
+            try:
+                with lock:
+                    self.send_json(courses.create(brain, data.get("topic", ""), data.get("level", "beginner")))
+            except ValueError as e:
+                self.send_json({"error": str(e)}, 400)
+            except Exception as e:
+                self.send_json({"error": f"Couldn't plan the course ({e})."}, 500)
+        elif self.path == "/api/course/update":
+            chat = data.get("chat")
+            self.send_json(courses.update(data.get("id"), data.get("done"),
+                                          (int(chat[0]), str(chat[1])) if isinstance(chat, list) and len(chat) == 2 else None) or {})
+        elif self.path == "/api/course/delete":
+            c = courses.remove(data.get("id"))
+            if c:
+                projects.delete(c["project_id"])
+                chats.unassign_project(c["project_id"])
+            self.send_json({"ok": True})
+        elif self.path == "/api/jobs":
+            settings.update({k: data[k] for k in ("jobs", "job_email") if k in data})
+            self.send_json({"ok": True})
+        elif self.path == "/api/jobs/run":
+            job = next((j for j in settings.get().get("jobs", []) if j["id"] == data.get("id")), None)
+            if job:
+                threading.Thread(target=jobs.run, args=(brain, lock, job, briefing.notify), daemon=True).start()
+            self.send_json({"ok": bool(job)})
+        elif self.path == "/api/organise/pick":
+            self.send_json({"path": pick_folder("Choose a folder to tidy up")})
+        elif self.path == "/api/organise/plan":
+            try:
+                with lock:
+                    self.send_json(organise.plan(brain, data.get("path", ""), str(data.get("how", ""))))
+            except organise.OrganiseError as e:
+                self.send_json({"error": str(e)}, 400)
+        elif self.path == "/api/organise/apply":
+            try:
+                rec = organise.apply(data.get("path", ""), data.get("groups") or {})
+                self.send_json({"ok": True, "id": rec["id"], "moved": len(rec["moves"])})
+            except (organise.OrganiseError, OSError) as e:
+                self.send_json({"error": str(e)}, 400)
+        elif self.path == "/api/organise/undo":
+            try:
+                self.send_json({"ok": True, "back": organise.undo(data.get("id"))})
+            except (organise.OrganiseError, OSError) as e:
+                self.send_json({"error": str(e)}, 400)
+        elif self.path == "/api/code/folder":
+            path = pick_folder("Choose your code folder")
+            if path:
+                settings.update({"code_folder": path})
+            self.send_json({"path": settings.get().get("code_folder", "")})
+        elif self.path == "/api/code/undo":
+            try:
+                self.send_json({"ok": codehelp.undo(data.get("id"))})
+            except (codehelp.CodeError, OSError) as e:
+                self.send_json({"error": str(e)}, 400)
         elif self.path == "/api/speak":
             self.send_json({"ok": speak(data.get("text", ""))})
         elif self.path == "/api/speak/stop":
@@ -463,6 +550,30 @@ class Handler(BaseHTTPRequestHandler):
         if added:
             self.emit({"type": "attached", "files": user_turn["attachments"]})
 
+    def transcribe_recordings(self, user_turn, reply):
+        """Attached recordings are turned into text (on this Mac) before the AI reads them."""
+        for att in user_turn.get("attachments", []):
+            f = files.load(att["id"])
+            if not f or not f.get("audio") or stop.is_set():
+                continue
+            self.emit({"type": "stage", "text": f"Getting ready to transcribe {f['name']}…"})
+            try:
+                text = transcribe.run(files.DIR / f["audio"], lambda t: self.emit({"type": "stage", "text": t}), stop)
+            except transcribe.TranscribeError as e:
+                reply.setdefault("notes", []).append(f"{f['name']}: {e}")
+                self.emit({"type": "note", "text": f"{f['name']}: {e}"})
+                continue
+            files.set_transcript(f["id"], text)
+            att.update(kind="doc", chars=len(text))
+            stem = f["name"].rsplit(".", 1)[0]
+            try:
+                path = docs.save(f"{stem} transcript.txt", text)
+                reply["saved"].append({"path": str(path), "name": path.name})
+                self.emit({"type": "saved", "path": str(path), "name": path.name})
+            except Exception as e:
+                print("transcript save:", e)
+            self.emit({"type": "attached", "files": user_turn["attachments"]})
+
     def chat(self, data):
         """Answer a message. Also handles regenerate (redo the last answer) and edit (change an earlier message)."""
         chat = chats.load(data.get("chat_id")) if data.get("chat_id") else None
@@ -526,6 +637,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.emit({"type": "chat", "id": chat["id"], "title": chat["title"], "project_id": chat.get("project_id")})
                 if not data.get("regenerate"):
                     self.read_links(text, user_turn, reply)
+                self.transcribe_recordings(user_turn, reply)
                 chat_files = (project["files"] if project else []) + [f for t in turns for f in t.get("attachments", [])]
                 events = brain.ask(history, text, mode, think, chat_files, persona, project, approve,
                                    bool(data.get("voice")), summary)
@@ -540,10 +652,18 @@ class Handler(BaseHTTPRequestHandler):
                         reply["thinking"] += ev["text"]
                     elif kind == "tool":
                         reply["tools"].append({"name": ev["name"], "args": ev["args"]})
-                        if mode in ("auto", "agent"):
+                        if mode in ("auto", "agent", "code"):
                             reply["content"] = ""
                     elif kind == "error":
                         reply["error"] = ev["text"]
+                        health.note_error(ev["text"])
+                    elif kind == "change":
+                        reply["content"] = ""
+                        reply.setdefault("changes", []).append({k: ev[k] for k in ("id", "path", "diff", "new", "reason")})
+                    elif kind == "change_result":
+                        for c in reply.get("changes", []):
+                            if c["id"] == ev["id"]:
+                                c.update({k: ev.get(k) for k in ("applied", "undo", "error")})
                     elif kind == "found":
                         reply["found"] = ev["files"]
                     elif kind == "picture":
@@ -759,9 +879,16 @@ def run_briefing_now():
     threading.Thread(target=briefing.run, args=(brain, lock), daemon=True).start()
 
 
+def health_context():
+    return {"brain": brain, "lock": lock, "version": VERSION, "ollama_old": ollama_old,
+            "phone_running": lambda: phone_server is not None, "phone_problem": lambda: phone_problem}
+
+
 def start_background():
-    """Called once at launch: phone access (if on), the daily briefing clock, and refreshing 'My files'."""
+    """Called once at launch: phone access (if on), the daily briefing and scheduled jobs clocks, and refreshing
+    'My files'."""
     briefing.scheduler(brain, lock)
+    jobs.scheduler(brain, lock, briefing.notify)
     threading.Timer(90, auto_backup).start()
     if phone.enabled():
         start_phone()

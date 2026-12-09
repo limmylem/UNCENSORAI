@@ -230,3 +230,19 @@ on run argv
 end run'''
     _osa(script, to or "", subject or "", body or "", str(reply_to or "").strip())
     return {"kind": "email", "title": subject or "Reply", "when": "", "where": "Mail (draft: check it, then press Send)"}
+
+
+def send_email(to, subject, body):
+    """Send an email straight away from Mail's default account. Only used for scheduled jobs, to the address the
+    user typed in Settings for their own results."""
+    script = '''
+on run argv
+  set {toAddr, subj, bodyText} to argv
+  tell application "Mail"
+    set m to make new outgoing message with properties {subject:subj, content:bodyText, visible:false}
+    tell m to make new to recipient at end of to recipients with properties {address:toAddr}
+    send m
+  end tell
+  return "ok"
+end run'''
+    _osa(script, to, subject, body)

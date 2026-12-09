@@ -40,6 +40,27 @@ while you chat, and close it to stop the AI.
   - **Research**: it plans several searches, reads up to 8 pages and writes a detailed report with
     headings, tables and numbered sources. Takes a minute or two.
   - **My files**: answers from your own documents (see below).
+- **🩺 Health check:** Settings > Health check > **Check everything** tests every feature on your Mac (the AI, web
+  search, voice, pictures, screen, Reminders, Calendar, Mail, shortcuts, phone, backups) and shows ✅ or ❌ with a
+  plain-English fix for anything that isn't working.
+- **🐞 Something went wrong:** in Settings, or the **🐞 Report this problem** link under any error. It makes a
+  short report (version, settings, recent errors and the log; no chats, files or memories), saves it in
+  Downloads/Local AI and copies it, ready to paste to Claude.
+- **🧰 Tools** (top right):
+  - **📚 Learn a topic:** type what you'd like to learn ("investing basics", "Spanish for holidays"). It plans a
+    short course and teaches one lesson at a time, each ending with a quick quiz. Press **✓ Done: next lesson**
+    when you're ready; your progress is saved.
+  - **🗂️ Tidy a folder:** choose a messy folder like Downloads or Desktop. The AI suggests sub-folders (by what the
+    files are about), you untick or rename any, then click **Tidy it**. **↩︎ Undo it** puts everything back.
+  - **🌙 Scheduled jobs:** jobs it does by itself at set times, e.g. "every Sunday at 9pm, find the best deals on
+    running shoes under £100". Results appear in the 🌙 Scheduled jobs project with a notification, and can be
+    emailed to you. Local AI must be open (if the Mac was asleep, the job runs when it wakes).
+- **🎵 Recordings:** attach a podcast, voice memo, meeting recording or video (MP3, M4A, WAV, MP4, MOV…, up to
+  150 MB) and ask "summarise this" or "what did they say about…". It's transcribed on your Mac (nothing is
+  uploaded), and the full transcript is saved in Downloads/Local AI.
+- **🧑‍💻 Code:** pick the Code mode and choose a code folder. Ask it to explain the code, find a bug or make a change.
+  It reads the files itself, and every change is shown first (red = removed, green = added): click **✓ Apply** or
+  **Skip**. Applied changes can be undone.
 - **🧠 Deep think**: the AI reasons step by step before answering. Slower, but better for hard questions.
   Click "Thought for …s" above an answer to read its reasoning.
 - **Past chats** are saved automatically and listed in the sidebar (☰ shows or hides it). Hover a chat and
