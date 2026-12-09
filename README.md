@@ -63,6 +63,12 @@ while you chat, and close it to stop the AI.
 - **📱 iPhone and iPad:** in Settings > Use it on your phone, choose a passcode and turn it on. Scan the QR code
   with your iPhone's camera (same Wi-Fi), sign in, then tap Share › Add to Home Screen. The AI still runs on your
   Mac, so the Mac must be awake with Local AI open. If macOS asks about incoming connections, click Allow.
+- **☀️ Daily briefing:** in Settings, choose a time, your topics (for example "UK news, Premier League, AI")
+  and your town for the weather. Every day the AI reads the latest news and writes you a short briefing in the
+  **☀️ Daily briefings** project, with a Mac notification. If the Mac is asleep at that time, it's written when
+  you next open Local AI. **Write one now** makes one straight away.
+- **✨ Menu bar icon:** Local AI puts an icon in the Mac's menu bar (top right) with Show, New chat, Daily
+  briefing and Quit. Turn it off in Settings.
 - **🗑️ Models:** Settings > Models lists the downloaded AI models with their sizes; delete ones you don't use.
 - **💾 Memory:** say "remember that …" in any chat and it's remembered in every future chat.
 - **📁 Projects** (in the sidebar): group chats into folders. Each project has its own instructions and files that
@@ -110,7 +116,8 @@ It loads automatically the next time you start the AI.
 - `ui/index.html`: what the chat window looks like
 - `brain.py`: talks to the model and runs tools
 - `tools/`: the AI's abilities (web search, reading pages, saving files, searching your files)
-- `library.py`: the My files search index; `docs.py`: Word/Excel saving; `phone.py`: phone access
+- `library.py`: the My files search index; `docs.py`: Word/Excel saving; `phone.py`: phone access;
+  `briefing.py`: the daily briefing
 - `config.json`: settings
 
 ## Releasing an update

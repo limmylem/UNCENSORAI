@@ -11,6 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import briefing
 import chats
 import docs
 import files
@@ -154,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(chats.search(q))
         elif self.path == "/api/library":
             self.send_json(library.folders())
+        elif self.path == "/api/briefing":
+            self.send_json(briefing.latest())
         elif self.path.startswith("/api/download?"):
             path = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("path", [""])[0]
             if not allowed_file(path):
@@ -249,6 +252,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True})
             except Exception as e:
                 self.send_json({"error": str(e)}, 400)
+        elif self.path == "/api/briefing/run":
+            run_briefing_now()
+            self.send_json({"ok": True})
         elif self.path == "/api/pick_folder":
             self.send_json({"path": pick_folder()})
         elif self.path == "/api/library/add":
@@ -542,8 +548,13 @@ def stop_phone():
         threading.Thread(target=lambda: (server.shutdown(), server.server_close()), daemon=True).start()
 
 
+def run_briefing_now():
+    threading.Thread(target=briefing.run, args=(brain, lock), daemon=True).start()
+
+
 def start_background():
-    """Called once at launch: phone access (if on) and refreshing 'My files' a little after start-up."""
+    """Called once at launch: phone access (if on), the daily briefing clock, and refreshing 'My files'."""
+    briefing.scheduler(brain, lock)
     if phone.enabled():
         start_phone()
     if library.folders():

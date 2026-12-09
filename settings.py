@@ -21,6 +21,9 @@ DEFAULTS = {
     "allow_code": True,           # the AI may offer to run Python (always asks first)
     "theme": "dark",              # dark, light or system
     "quick_key": True,            # Option+Space brings Local AI to the front (Mac)
+    "menu_bar": True,             # a Local AI icon in the Mac's menu bar
+    "briefing": {"enabled": False, "time": "07:30", "topics": "World news, UK news, Technology",
+                 "location": ""},
     "personas": [
         {"id": "blunt", "name": "Blunt expert",
          "prompt": "You are a blunt, no-nonsense expert. Give the straight answer first, then the key reasons. "
@@ -61,6 +64,19 @@ def update(changes):
         s["allow_code"] = changes["allow_code"]
     if isinstance(changes.get("quick_key"), bool):
         s["quick_key"] = changes["quick_key"]
+    if isinstance(changes.get("menu_bar"), bool):
+        s["menu_bar"] = changes["menu_bar"]
+    if isinstance(changes.get("briefing"), dict):
+        b, new = dict(s["briefing"]), changes["briefing"]
+        if isinstance(new.get("enabled"), bool):
+            b["enabled"] = new["enabled"]
+        if isinstance(new.get("time"), str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", new["time"]):
+            b["time"] = new["time"]
+        if isinstance(new.get("topics"), str):
+            b["topics"] = " ".join(new["topics"].split())[:400]
+        if isinstance(new.get("location"), str):
+            b["location"] = " ".join(new["location"].split())[:80]
+        s["briefing"] = b
     if changes.get("theme") in ("dark", "light", "system"):
         s["theme"] = changes["theme"]
     if isinstance(changes.get("personas"), list):

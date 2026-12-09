@@ -368,6 +368,14 @@
     <button class="pbtn" data-v="dark">🌙 Dark</button><button class="pbtn" data-v="light">☀️ Light</button><button class="pbtn" data-v="system">Match my Mac</button>
   </div>
 
+  <h3>☀️ Daily briefing</h3>
+  <p class="help">Each day at this time, the AI reads the latest news on your topics and writes you a short briefing.
+    It appears in the <b>☀️ Daily briefings</b> project. If your Mac is off or asleep then, it's written when you next open Local AI.</p>
+  <label class="switch"><input type="checkbox" id="brief_on"> Write me a daily briefing at <input type="time" id="brief_time" style="margin-left:6px"></label>
+  <div class="row" style="margin-top:8px"><input type="text" id="brief_topics" placeholder="Topics, separated by commas: e.g. UK news, Premier League, AI, Bitcoin"></div>
+  <div class="row" style="margin-top:8px"><input type="text" id="brief_loc" placeholder="Town for the weather (optional), e.g. Manchester"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="pbtn" id="brief_now">Write one now</button></div>
+
   <h3>📂 My files</h3>
   <p class="help">Folders the AI can search, so it can answer from your own documents (PDF, Word, Excel, text, code).
     Use the <b>📂 My files</b> button, or just ask in Auto mode. Everything stays on your Mac. New and changed files are picked up each time the app opens.</p>
@@ -396,6 +404,7 @@
 
   <h3 class="maconly">Quick access</h3>
   <label class="switch maconly"><input type="checkbox" id="quickkey"> Option+Space brings Local AI to the front from any app (press again to hide)</label>
+  <label class="switch maconly" style="margin-top:8px"><input type="checkbox" id="menubar"> Show a ✨ Local AI icon in the menu bar (Show, New chat, Briefing, Quit)</label>
   <p class="help maconly" style="margin-top:6px">Works while Local AI is open. Changes take effect the next time you open the app.</p>
 
   <h3>Default personality</h3>
@@ -1011,6 +1020,7 @@ function addFiles(list) {
 }
 function alertBanner(msg) {
   if (downloading) return;
+  banner.onclick = null; banner.style.cursor = "";
   banner.textContent = msg; banner.style.display = "block";
   setTimeout(() => { if (banner.textContent === msg) banner.style.display = "none"; }, 6000);
 }
@@ -1050,12 +1060,46 @@ async function openSettings() {
   $("usemem").checked = prefs.use_memory;
   $("allowcode").checked = prefs.allow_code;
   $("quickkey").checked = prefs.quick_key !== false;
+  $("menubar").checked = prefs.menu_bar !== false;
+  const br = prefs.briefing || {};
+  $("brief_on").checked = !!br.enabled; $("brief_time").value = br.time || "07:30";
+  $("brief_topics").value = br.topics || ""; $("brief_loc").value = br.location || "";
   choose("themes", prefs.theme);
   editPersonas = JSON.parse(JSON.stringify(prefs.personas || [])); drawPersonas();
   drawMemory(prefs.memory || []);
   $("settings").classList.add("open");
   drawFolders(); drawModels(); if (!remote()) drawPhone();
 }
+
+// ---------- daily briefing ----------
+function briefingForm() {
+  return {enabled: $("brief_on").checked, time: $("brief_time").value || "07:30",
+          topics: $("brief_topics").value, location: $("brief_loc").value};
+}
+$("brief_now").onclick = async () => {
+  await fetch("/api/settings", {method: "POST", body: JSON.stringify({briefing: briefingForm()})});
+  await fetch("/api/briefing/run", {method: "POST"});
+  $("settings").classList.remove("open");
+  briefingNotice("☀️ Writing your briefing… it'll appear in the Daily briefings project in a minute or two.");
+};
+function briefingNotice(text, chatId) {
+  banner.innerHTML = "<span></span>"; banner.firstChild.textContent = text; banner.style.display = "block";
+  banner.style.cursor = chatId ? "pointer" : "";
+  banner.onclick = () => { banner.style.display = "none"; banner.onclick = null; banner.style.cursor = ""; if (chatId && !busy) openChat(chatId); };
+}
+let seenBriefing = localStorage.getItem("briefing");
+async function checkBriefing() {
+  try {
+    const b = await (await fetch("/api/briefing")).json();
+    if (b.chat_id && b.chat_id !== seenBriefing && !b.running) {
+      if (seenBriefing !== null || b.date === new Date().toLocaleDateString("en-CA")) {
+        loadSidebar(); briefingNotice("☀️ Your daily briefing is ready. Click to read it.", b.chat_id);
+      }
+      seenBriefing = b.chat_id; localStorage.setItem("briefing", b.chat_id);
+    }
+  } catch {}
+}
+setInterval(checkBriefing, 20000);
 
 // ---------- My files folders ----------
 let folderPoll = null;
@@ -1155,7 +1199,7 @@ $("saveset").onclick = async () => {
   prefs = {...prefs, ...await (await fetch("/api/settings", {method: "POST", body: JSON.stringify({
     answer_length: chosen("lengths"), default_mode: chosen("defmode"), temperature: +$("temp").value,
     system_prompt: p === prefs.default_system_prompt ? "" : p, use_memory: $("usemem").checked,
-    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
+    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, menu_bar: $("menubar").checked, briefing: briefingForm(), theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
   fillPersonas(); applyTheme(prefs.theme);
   $("settings").classList.remove("open");
 };
@@ -1346,7 +1390,7 @@ $("projdelete").onclick = async () => {
   $("projmodal").style.display = "none"; currentProject = null; currentId = null; turns = []; render(); loadSidebar();
 };
 
-render(); loadSidebar(); checkStatus(); loadPrefs().then(() => { fillPersonas(); applyTheme(prefs.theme || "dark"); });
+render(); loadSidebar(); checkStatus(); checkBriefing(); loadPrefs().then(() => { fillPersonas(); applyTheme(prefs.theme || "dark"); });
 </script>
 </body>
 </html>
