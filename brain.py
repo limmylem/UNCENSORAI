@@ -10,6 +10,9 @@ from pathlib import Path
 
 import ollama
 
+import files
+import memory
+import settings
 import tools
 
 HERE = Path(__file__).parent
@@ -65,9 +68,16 @@ class Brain:
         self.context_length = entry["context_length"] if entry else CONFIG["context_length"]
         self.size_gb = entry["size_gb"] if entry else None
 
-    def system_message(self):
-        today = datetime.date.today().strftime("%A %d %B %Y")
-        return {"role": "system", "content": f"{CONFIG['system_prompt']}\nToday's date is {today}."}
+    def system_message(self, st):
+        """Instructions for the model: personality + answer length + what it remembers + today's date."""
+        parts = [st["system_prompt"] or CONFIG["system_prompt"], settings.LENGTHS[st["answer_length"]]]
+        if st["use_memory"]:
+            facts = memory.all_items()
+            if facts:
+                parts.append("Things the user has asked you to remember (in their words; \"I\" and \"my\" mean the "
+                             "user). Use them naturally when relevant; don't recite them:\n" + "\n".join(f"- {m['text']}" for m in facts))
+        parts.append(f"Today's date is {datetime.date.today().strftime('%A %d %B %Y')}.")
+        return {"role": "system", "content": "\n\n".join(parts)}
 
     def status(self):
         """Is Ollama running, and is the model downloaded?"""
@@ -173,11 +183,20 @@ class Brain:
         return f"Web research notes:\n\n{notes}\n\n---\n{how}\n\nQuestion: {text}"
 
     # ---------- chatting ----------
-    def ask(self, history, text, mode="auto", think=False):
-        """Run one user turn. history: earlier turns of this chat, as [{'role', 'content'}, ...]. mode: 'auto' (the model decides when to search), 'web' (quick search first)
+    def ask(self, history, text, mode="auto", think=False, attachments=None):
+        """Run one user turn. history: earlier turns of this chat, as [{'role', 'content'}, ...].
+        mode: 'auto' (the model decides when to search), 'web' (quick search first)
         or 'research' (several searches, many pages, long report). Yields events for the window:
-        stage, tool, thinking, token, done, error."""
+        stage, tool, thinking, token, done, error. attachments: files in this chat [{'id', 'name'}]."""
+        st = settings.get()
         content, use_tools = text, True
+        tool_list = [t.TOOL for n, t in self.tools.items() if n != "remember" or st["use_memory"]]
+
+        # "remember that …": save it straight away (small models don't always call the tool)
+        fact = memory.explicit_request(text) if st["use_memory"] else None
+        if fact and memory.add(fact):
+            yield {"type": "tool", "name": "remember", "args": {"fact": fact}}
+            tool_list = [t for t in tool_list if t["function"]["name"] != "remember"]
         try:
             if mode in ("web", "research"):
                 deep = mode == "research"
@@ -186,6 +205,8 @@ class Brain:
                     queries = self.plan_queries(text)
                     big = self.context_length >= 16384
                     n_pages, chars = (8, 3500) if big else (5, 2500)
+                    if attachments:  # leave room for the files
+                        n_pages, chars = min(n_pages, 5), min(chars, 2500)
                 else:
                     queries, n_pages, chars = [text], 3, 3000
                 sources = []
@@ -199,7 +220,15 @@ class Brain:
         except Exception as e:
             yield {"type": "error", "text": f"Web search failed ({e}). Answering without it."}
 
-        messages = [self.system_message()]
+        if attachments:
+            budget = int(self.context_length * 3 * (0.35 if content != text else 0.55))  # ~3 characters per token
+            yield {"type": "stage", "text": "Reading your files…"}
+            block = files.context_for(attachments, text, budget)
+            if block:
+                content = (f"The user has attached these files. Use them to answer, and say which page or part "
+                           f"you're drawing on when it helps.\n\n{block}\n\n---\n{content}")
+
+        messages = [self.system_message(st)]
         messages += [{"role": t["role"], "content": t["content"]} for t in history[-40:] if t.get("content")]
         messages.append({"role": "user", "content": content})
         try:
@@ -208,8 +237,8 @@ class Brain:
                 stream = self.client.chat(
                     model=self.model,
                     messages=messages,
-                    tools=[t.TOOL for t in self.tools.values()] if use_tools else None,
-                    options={"num_ctx": self.context_length},
+                    tools=tool_list if use_tools else None,
+                    options={"num_ctx": self.context_length, "temperature": st["temperature"]},
                     think=think,
                     stream=True,
                 )

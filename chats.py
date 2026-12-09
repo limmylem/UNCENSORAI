@@ -1,13 +1,13 @@
 """Saved conversations: one JSON file per chat.
 On the Mac app they live in ~/Library/Application Support/Local AI/chats, otherwise in ./data/chats."""
 import json
-import os
 import re
 import time
 import uuid
-from pathlib import Path
 
-DIR = Path(os.environ.get("LOCALAI_DATA") or Path(__file__).parent / "data") / "chats"
+from storage import DATA
+
+DIR = DATA / "chats"
 
 
 def _path(chat_id):

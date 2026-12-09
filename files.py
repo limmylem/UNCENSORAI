@@ -1,0 +1,144 @@
+"""Attached files: pulls the text out of PDFs, Word documents and text files, stores it,
+and picks the parts that matter for a question when a file is too long to fit."""
+import io
+import re
+import time
+import uuid
+
+from storage import DATA, read_json, write_json
+
+DIR = DATA / "files"
+TEXT_TYPES = {".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".xml", ".html", ".htm", ".log", ".rtf",
+              ".py", ".js", ".ts", ".java", ".c", ".cpp", ".h", ".cs", ".go", ".rs", ".rb", ".php", ".swift",
+              ".sh", ".sql", ".yaml", ".yml", ".toml", ".ini", ".css", ".tex"}
+STOP = set("the a an and or of to in on for is are was were be it this that with as at by from what which who how why "
+           "does do did can could should would about into than then there their them they you your me my our we "
+           "page pages file document say says said tell give".split())
+
+
+class FileError(Exception):
+    pass
+
+
+def extract(name, data):
+    """Return (text, pages). PDFs get [Page N] markers so the AI can refer to pages."""
+    ext = ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
+    if ext == ".pdf":
+        from pypdf import PdfReader
+        try:
+            reader = PdfReader(io.BytesIO(data))
+            if reader.is_encrypted:
+                reader.decrypt("")
+            pages = [(p.extract_text() or "").strip() for p in reader.pages]
+        except Exception as e:
+            raise FileError(f"Couldn't read this PDF ({e}).")
+        if not any(pages):
+            raise FileError("This PDF has no readable text. It's probably scanned images, which I can't read yet.")
+        return "\n\n".join(f"[Page {i}]\n{t}" for i, t in enumerate(pages, 1) if t), len(pages)
+    if ext == ".docx":
+        import docx
+        try:
+            d = docx.Document(io.BytesIO(data))
+        except Exception as e:
+            raise FileError(f"Couldn't read this Word document ({e}).")
+        parts = [p.text for p in d.paragraphs if p.text.strip()]
+        for table in d.tables:
+            for row in table.rows:
+                parts.append(" | ".join(c.text.strip() for c in row.cells))
+        return "\n\n".join(parts), None
+    if ext == ".doc":
+        raise FileError("Old .doc files aren't supported. Open it in Word or Pages and save it as .docx or PDF.")
+    if ext in TEXT_TYPES or not ext:
+        for enc in ("utf-8", "utf-16", "latin-1"):
+            try:
+                return data.decode(enc), None
+            except UnicodeDecodeError:
+                continue
+    raise FileError(f"I can't read {ext or 'this kind of'} files yet. Try PDF, Word (.docx) or a text file.")
+
+
+def save(name, data):
+    text, pages = extract(name, data)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if not text:
+        raise FileError("This file looks empty.")
+    item = {"id": uuid.uuid4().hex, "name": name, "pages": pages, "chars": len(text), "created": time.time()}
+    write_json(f"files/{item['id']}.json", {**item, "text": text})
+    return item
+
+
+def load(file_id):
+    if not re.fullmatch(r"[0-9a-f]{32}", file_id or ""):
+        return None
+    return read_json(f"files/{file_id}.json", None)
+
+
+def delete(file_id):
+    if re.fullmatch(r"[0-9a-f]{32}", file_id or ""):
+        (DIR / f"{file_id}.json").unlink(missing_ok=True)
+
+
+def _chunks(text, size=1500):
+    """Split into ~size-character pieces at paragraph breaks, remembering which page each starts on."""
+    out, cur, page = [], "", None
+    cur_page = None
+    for para in text.split("\n\n"):
+        m = re.match(r"\[Page (\d+)\]", para)
+        if m:
+            page = int(m.group(1))
+        if cur and len(cur) + len(para) > size:
+            out.append((cur_page, cur))
+            cur = ""
+        if not cur:
+            cur_page = page
+        cur += para + "\n\n"
+        while len(cur) > size * 2:  # one huge paragraph
+            out.append((cur_page, cur[:size]))
+            cur = cur[size:]
+    if cur.strip():
+        out.append((cur_page, cur))
+    return out
+
+
+def context_for(file_items, question, budget):
+    """Text of the attached files for the prompt, within `budget` characters.
+    Short files go in whole; for long ones, the parts most related to the question are chosen."""
+    docs = [f for f in (load(i["id"]) for i in file_items) if f]
+    if not docs:
+        return ""
+    share = budget // len(docs)
+    words = {w for w in re.findall(r"[a-z0-9]{3,}", question.lower()) if w not in STOP}
+    wanted_pages = {int(n) for n in re.findall(r"page\s*(\d+)", question.lower())}
+    blocks = []
+    for d in docs:
+        label = f"{d['name']}" + (f", {d['pages']} pages" if d.get("pages") else "")
+        if len(d["text"]) <= share:
+            blocks.append(f"=== File: {label} ===\n{d['text']}\n=== End of {d['name']} ===")
+            continue
+        chunks = _chunks(d["text"])
+        scored = []
+        for idx, (page, chunk) in enumerate(chunks):
+            low = chunk.lower()
+            score = sum(low.count(w) for w in words)
+            if page in wanted_pages:
+                score += 1000
+            if idx == 0:
+                score += 3  # the start usually says what the document is
+            scored.append((score, idx))
+        chosen, used = set(), 0
+        for score, idx in sorted(scored, key=lambda x: (-x[0], x[1])):
+            n = len(chunks[idx][1])
+            if used + n > share:
+                continue
+            chosen.add(idx)
+            used += n
+        parts, last = [], -1
+        for idx in sorted(chosen):
+            if idx != last + 1:
+                parts.append("[…]")
+            parts.append(chunks[idx][1].strip())
+            last = idx
+        blocks.append(f"=== File: {label} (too long to include in full: these are the parts most related "
+                      f"to the question; […] marks skipped parts) ===\n" + "\n\n".join(parts) +
+                      f"\n=== End of {d['name']} ===")
+    return "\n\n".join(blocks)

@@ -14,7 +14,7 @@ Model: picked automatically to suit your computer's memory, from 4B up to 30B un
 **Updates are automatic:** each time you open the app, it checks this repository and downloads the
 newest version if there is one. The version number is shown at the top right of the window.
 
-Chats are saved in `~/Library/Application Support/Local AI/chats`.
+Chats, attached files, memory and settings are saved in `~/Library/Application Support/Local AI`.
 Problems? The log is at `~/Library/Application Support/Local AI/log.txt`.
 To rebuild the app from this code: `bash mac/build_app.sh`, then copy `dist/Local-AI-Mac.zip` to the top folder.
 
@@ -46,6 +46,13 @@ while you chat, and close it to stop the AI.
 - **■ Stop** (or Esc) stops an answer partway. Hover a message for **Copy**, **✏️ Edit** (change your
   message and resend it) or **↻ Regenerate** (get a different answer).
 - The dropdown at the top switches between downloaded models.
+- **📎 Files:** click 📎 or drag files onto the window to attach PDFs, Word documents (.docx) or text files,
+  then ask about them ("summarise this", "what does page 12 say about costs?"). The AI keeps them in mind for
+  the rest of that chat. Long files work too: it picks the parts most related to your question.
+  Scanned PDFs (pictures of pages) and images can't be read yet.
+- **💾 Memory:** say "remember that …" in any chat and it's remembered in every future chat.
+- **⚙️ Settings** (or Cmd+,): answer length, creativity, which mode new chats start in, the AI's personality
+  and instructions, and the list of things it remembers (add, delete, or forget everything).
 - Prefer the terminal? Run `python assistant.py`.
 
 ## Which model it uses

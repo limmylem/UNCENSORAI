@@ -1,10 +1,14 @@
 """The app's local server: serves the chat window and runs the AI. Only reachable from this computer."""
+import base64
 import json
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import chats
+import files
+import memory
+import settings
 from brain import CONFIG, HERE, Brain
 
 brain = Brain()
@@ -45,6 +49,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({**brain.status(), "version": VERSION})
         elif self.path == "/api/models":
             self.send_json({"current": brain.model, "installed": brain.installed_models()})
+        elif self.path == "/api/settings":
+            self.send_json({**settings.get(), "default_system_prompt": CONFIG["system_prompt"],
+                            "memory": memory.all_items()})
         elif self.path == "/api/chats":
             self.send_json(chats.list_all())
         elif self.path.startswith("/api/chats/"):
@@ -54,13 +61,40 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        length = int(self.headers.get("Content-Length", 0))
+        if length > 80 * 1024 * 1024:
+            self.send_json({"error": "That file is too big (the limit is 50 MB)."}, 413)
+            return
+        data = json.loads(self.rfile.read(length) or b"{}")
         if self.path == "/api/stop":
             stop.set()
             self.send_json({"ok": True})
         elif self.path == "/api/delete":
+            chat = chats.load(data.get("id"))
+            for turn in (chat or {}).get("turns", []):
+                for f in turn.get("attachments", []):
+                    files.delete(f["id"])
             chats.delete(data.get("id"))
             self.send_json({"ok": True})
+        elif self.path == "/api/upload":
+            try:
+                item = files.save(str(data.get("name", "file"))[:200], base64.b64decode(data.get("data", "")))
+                self.send_json(item)
+            except files.FileError as e:
+                self.send_json({"error": str(e)}, 400)
+            except Exception as e:
+                self.send_json({"error": f"Couldn't read that file ({e})."}, 400)
+        elif self.path == "/api/settings":
+            self.send_json(settings.update(data))
+        elif self.path == "/api/memory/add":
+            memory.add(data.get("text", "")) if str(data.get("text", "")).strip() else None
+            self.send_json(memory.all_items())
+        elif self.path == "/api/memory/delete":
+            memory.delete(data.get("id"))
+            self.send_json(memory.all_items())
+        elif self.path == "/api/memory/clear":
+            memory.clear()
+            self.send_json([])
         elif self.path == "/api/model":
             with lock:
                 brain.set_model(data.get("model", brain.model))
@@ -79,14 +113,22 @@ class Handler(BaseHTTPRequestHandler):
         chat = chats.load(data.get("chat_id")) if data.get("chat_id") else None
         chat = chat or chats.new()
         turns = chat["turns"]
+        attached = []
         if data.get("regenerate"):
             while turns and turns[-1]["role"] == "assistant":
                 turns.pop()
-            text = turns.pop()["content"] if turns else ""
+            last = turns.pop() if turns else {}
+            text, attached = last.get("content", ""), last.get("attachments", [])
         else:
             if data.get("edit_index") is not None:
                 del turns[int(data["edit_index"]):]
             text = data.get("text", "")
+            for fid in data.get("attachments") or []:
+                f = files.load(fid)
+                if f:
+                    attached.append({"id": f["id"], "name": f["name"], "pages": f.get("pages")})
+            if attached and not text.strip():
+                text = "Summarise this." if len(attached) == 1 else "Summarise these files."
         if not text:
             self.send_json({"error": "empty message"}, 400)
             return
@@ -94,13 +136,17 @@ class Handler(BaseHTTPRequestHandler):
             chat["title"] = text.strip().splitlines()[0][:60]
         mode, think = data.get("mode", "auto"), bool(data.get("think"))
         history = list(turns)
-        turns.append({"role": "user", "content": text})
+        user_turn = {"role": "user", "content": text}
+        if attached:
+            user_turn["attachments"] = attached
+        turns.append(user_turn)
+        chat_files = [f for t in turns for f in t.get("attachments", [])]  # every file in this chat
         reply = {"role": "assistant", "content": "", "thinking": "", "tools": [], "mode": mode}
 
         self.start_stream()
         with lock:
             stop.clear()
-            events = brain.ask(history, text, mode, think)
+            events = brain.ask(history, text, mode, think, chat_files)
             try:
                 self.emit({"type": "chat", "id": chat["id"], "title": chat["title"]})
                 for ev in events:

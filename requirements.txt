@@ -3,3 +3,5 @@ ddgs
 requests
 beautifulsoup4
 pywebview; sys_platform == "darwin"
+pypdf
+python-docx

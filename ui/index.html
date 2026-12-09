@@ -43,7 +43,7 @@
   header h1 { font-size: 16px; margin: 0; font-weight: 600; }
   #model { color: var(--muted); font-size: 13px; background: var(--panel); border: 1px solid var(--line);
            border-radius: 8px; padding: 5px 8px; max-width: 320px; }
-  #version { margin-left: auto; color: var(--muted); font-size: 12px; }
+  #version { color: var(--muted); font-size: 12px; }
   #banner { display: none; background: #4a2a12; color: #ffd8b0; padding: 10px 20px; font-size: 14px; }
   #banner .bar { height: 6px; background: #2a1708; border-radius: 3px; margin-top: 8px; overflow: hidden; }
   #banner .bar div { height: 100%; width: 0; background: #ffb066; transition: width .3s; }
@@ -111,6 +111,54 @@
   textarea:focus { border-color: var(--accent); }
   #send { background: var(--accent); color: #0b1430; border: none; border-radius: 12px; padding: 12px 18px;
           font-weight: 600; cursor: pointer; min-width: 76px; }
+  #attach { background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 12px;
+            padding: 11px 13px; cursor: pointer; font-size: 16px; }
+  #attach:hover { color: var(--text); }
+  #pending { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  #pending:empty { display: none; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line);
+          border-radius: 8px; padding: 4px 8px; font-size: 13px; max-width: 320px; }
+  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip small { color: var(--muted); white-space: nowrap; }
+  .chip.err { border-color: var(--red); color: var(--red); }
+  .chip button { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 2px; }
+  .me .chip { background: #24448f; border-color: #3b63c4; color: #fff; margin: 0 0 6px 6px; }
+  .me .files { display: flex; justify-content: flex-end; flex-wrap: wrap; max-width: 88%; }
+  .memnote { font-size: 12px; color: var(--green); margin: 0 0 8px; }
+  #drop { display: none; position: fixed; inset: 0; background: rgba(20, 30, 60, .85); z-index: 50; color: #fff;
+          font-size: 22px; align-items: center; justify-content: center; border: 3px dashed var(--accent); }
+  body.dragging #drop { display: flex; }
+  #gear { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 5px 11px;
+          cursor: pointer; font-size: 13px; }
+  #gear:hover { background: var(--panel); }
+  #version { margin-left: auto; }
+  /* settings panel */
+  #settings { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 40;
+              align-items: center; justify-content: center; }
+  #settings.open { display: flex; }
+  .panel { background: var(--bg); border: 1px solid var(--line); border-radius: 14px; width: min(640px, 94vw);
+           max-height: 90vh; overflow-y: auto; padding: 20px 24px; }
+  .panel h2 { margin: 0 0 4px; font-size: 18px; }
+  .panel h3 { font-size: 14px; margin: 20px 0 6px; }
+  .panel .help { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+  .panel textarea { width: 100%; min-height: 140px; font-size: 13px; }
+  .panel .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .panel input[type=range] { flex: 1; accent-color: var(--accent); }
+  .panel input[type=text] { flex: 1; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+                            border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 14px; outline: none; }
+  .pbtn { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+          padding: 6px 12px; cursor: pointer; font-size: 13px; }
+  .pbtn.primary { background: var(--accent); color: #0b1430; border-color: var(--accent); font-weight: 600; }
+  .pbtn.danger:hover { border-color: var(--red); color: var(--red); }
+  .choice .pbtn.on { background: var(--green); color: #0b1f12; border-color: var(--green); font-weight: 600; }
+  #memlist { list-style: none; padding: 0; margin: 0 0 8px; }
+  #memlist li { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border: 1px solid var(--line);
+                border-radius: 8px; margin-bottom: 4px; font-size: 14px; }
+  #memlist li span { flex: 1; }
+  #memlist li button { background: none; border: none; color: var(--muted); cursor: pointer; }
+  #memlist li button:hover { color: var(--red); }
+  .panel .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  label.switch { display: flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
   #send.stop { background: var(--red); color: #1a0b0b; }
   #send:disabled { opacity: .4; cursor: default; }
 </style>
@@ -125,6 +173,7 @@
     <button id="toggle" title="Show or hide past chats">☰</button>
     <h1>Local AI</h1><select id="model" title="Switch model (only downloaded models are listed)"></select>
     <span id="version"></span>
+    <button id="gear" title="Settings and memory">⚙️ Settings</button>
   </header>
   <div id="banner"></div>
   <main id="chat"><div class="wrap" id="log"></div></main>
@@ -138,12 +187,51 @@
       <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
       <span id="modehint"></span>
     </div>
+    <div id="pending"></div>
     <form id="form">
+      <button id="attach" type="button" title="Attach PDF, Word or text files (or drag them onto the window)">📎</button>
+      <input id="fileinput" type="file" multiple hidden>
       <textarea id="input" rows="1" placeholder="Message Local AI…" autofocus></textarea>
       <button id="send" type="submit">Send</button>
     </form>
   </div></footer>
 </div>
+
+<div id="drop">Drop files to attach them</div>
+<div id="settings"><div class="panel">
+  <h2>Settings</h2>
+  <p class="help">Saved on your Mac. Changes apply to your next message.</p>
+
+  <h3>Answer length</h3>
+  <div class="row choice" id="lengths">
+    <button class="pbtn" data-v="concise">Short</button><button class="pbtn" data-v="normal">Normal</button><button class="pbtn" data-v="detailed">Detailed</button>
+  </div>
+
+  <h3>Creativity</h3>
+  <p class="help">Lower is more precise and consistent; higher is more varied and imaginative.</p>
+  <div class="row"><small>Precise</small><input id="temp" type="range" min="0.1" max="1.3" step="0.1"><small>Creative</small>
+    <b id="tempval" style="width:32px;text-align:right"></b></div>
+
+  <h3>Start new chats in</h3>
+  <div class="row choice" id="defmode">
+    <button class="pbtn" data-v="auto">Auto</button><button class="pbtn" data-v="web">🌐 Web</button><button class="pbtn" data-v="research">📚 Research</button>
+  </div>
+
+  <h3>Personality and instructions</h3>
+  <p class="help">Tells the AI who to be and how to behave in every chat. For example: "You are a blunt,
+    sarcastic expert" or "Always answer in British English".</p>
+  <textarea id="prompt"></textarea>
+  <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="pbtn" id="resetprompt">Reset to default</button></div>
+
+  <h3>Memory</h3>
+  <label class="switch"><input type="checkbox" id="usemem"> Remember things about me across chats</label>
+  <p class="help" style="margin-top:6px">Say "remember that …" in any chat, or add facts here. The AI sees these in every chat.</p>
+  <ul id="memlist"></ul>
+  <div class="row"><input type="text" id="memnew" placeholder="e.g. My name is Sam and I live in Manchester"><button class="pbtn" id="memadd">Add</button></div>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="pbtn danger" id="memclear">Forget everything</button></div>
+
+  <div class="foot"><button class="pbtn" id="cancelset">Cancel</button><button class="pbtn primary" id="saveset">Save</button></div>
+</div></div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -205,6 +293,7 @@ async function openChat(id) {
 function newChat() {
   if (busy) return;
   currentId = null; turns = []; render(); loadSidebar(); input.focus();
+  if (prefs.default_mode) { mode = prefs.default_mode; localStorage.setItem("mode", mode); showControls(); }
 }
 $("newchat").onclick = newChat;
 
@@ -280,6 +369,11 @@ async function copyText(text, btn) {
 function userView(turn, i) {
   const row = document.createElement("div"); row.className = "msg me";
   const b = document.createElement("div"); b.className = "bubble"; b.textContent = turn.content;
+  if (turn.attachments && turn.attachments.length) {
+    const fl = document.createElement("div"); fl.className = "files";
+    for (const f of turn.attachments) fl.appendChild(chipEl(f));
+    row.appendChild(fl);
+  }
   const acts = document.createElement("div"); acts.className = "actions";
   acts.append(button("✏️ Edit", () => startEdit(row, turn, i), "Change this message and send it again"),
               button("Copy", e => copyText(turn.content, e.target)));
@@ -291,7 +385,8 @@ function startEdit(row, turn, i) {
   const ta = document.createElement("textarea"); ta.value = turn.content;
   const r = document.createElement("div"); r.className = "row";
   r.append(button("Cancel", () => render()),
-           Object.assign(button("Send", () => { const t = ta.value.trim(); if (t) { turns = turns.slice(0, i); askAI({text: t, edit_index: i}); } }), {className: "primary"}));
+           Object.assign(button("Send", () => { const t = ta.value.trim(); if (t) { turns = turns.slice(0, i);
+             askAI({text: t, edit_index: i, attachments: (turn.attachments || []).map(f => f.id)}, turn.attachments); } }), {className: "primary"}));
   box.append(ta, r); row.replaceChildren(box); ta.focus();
   ta.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); r.lastChild.click(); } if (e.key === "Escape") render(); };
 }
@@ -299,12 +394,17 @@ function startEdit(row, turn, i) {
 function aiView(turn, isLast) {
   const row = document.createElement("div"); row.className = "msg ai" + (isLast ? " last" : "");
   const b = document.createElement("div"); b.className = "bubble"; row.appendChild(b);
+  for (const t of (turn.tools || []).filter(t => t.name === "remember")) {
+    const n = document.createElement("div"); n.className = "memnote"; n.textContent = "💾 Saved to memory: " + t.args.fact;
+    b.appendChild(n);
+  }
+  const webTools = (turn.tools || []).filter(t => t.name !== "remember");
   const searches = (turn.tools || []).filter(t => t.name === "web_search").length;
   const reads = (turn.tools || []).filter(t => t.name === "fetch_page").length;
-  if (turn.tools && turn.tools.length) {
+  if (webTools.length) {
     const d = document.createElement("details"); d.className = "tools"; d.open = !!turn.live;
     d.innerHTML = `<summary>🔎 ${searches} search${searches === 1 ? "" : "es"}${reads ? `, read ${reads} page${reads === 1 ? "" : "s"}` : ""}</summary>`;
-    for (const t of turn.tools) {
+    for (const t of webTools) {
       const line = document.createElement("div"); line.className = "tool";
       line.textContent = t.name === "web_search" ? `Searched: ${t.args.query}` : t.name === "fetch_page" ? `Read: ${t.args.url}` : `Used ${t.name}`;
       d.appendChild(line);
@@ -364,9 +464,13 @@ function setBusy(on) {
   send.textContent = on ? "■ Stop" : "Send"; send.classList.toggle("stop", on);
 }
 
-async function askAI(extra) {
+async function askAI(extra, shownFiles) {
   setBusy(true);
-  if (extra.text !== undefined) turns.push({role: "user", content: extra.text});
+  if (extra.text !== undefined) {
+    const t = {role: "user", content: extra.text || (shownFiles && shownFiles.length ? (shownFiles.length === 1 ? "Summarise this." : "Summarise these files.") : "")};
+    if (shownFiles && shownFiles.length) t.attachments = shownFiles;
+    turns.push(t);
+  }
   const turn = {role: "assistant", content: "", thinking: "", tools: [], live: true, stage: think ? "Thinking…" : "…"};
   turns.push(turn);
   render(); $("chat").scrollTop = $("chat").scrollHeight;
@@ -383,6 +487,7 @@ async function askAI(extra) {
       else if (ev.type === "stage") turn.stage = ev.text;
       else if (ev.type === "tool") {
         turn.tools.push({name: ev.name, args: ev.args});
+        if (ev.name === "remember") { draw(true); continue; }
         if (mode === "auto") turn.content = "";
         turn.stage = ev.name === "fetch_page" ? "Reading pages…" : "Searching…";
       }
@@ -404,8 +509,12 @@ $("form").addEventListener("submit", async e => {
     return;
   }
   const text = input.value.trim();
-  if (!text || downloading) return;
-  input.value = ""; input.style.height = ""; askAI({text});
+  if (pending.some(p => !p.id && !p.error)) return;  // still uploading
+  const ready = pending.filter(p => p.id);
+  if ((!text && !ready.length) || downloading) return;
+  input.value = ""; input.style.height = "";
+  pending = []; drawPending();
+  askAI({text, attachments: ready.map(p => p.id)}, ready);
 });
 input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!busy) $("form").requestSubmit(); } });
 input.addEventListener("input", () => { input.style.height = ""; input.style.height = input.scrollHeight + "px"; });
@@ -455,7 +564,109 @@ modelSel.onchange = async () => {
   checkStatus();
 };
 
-render(); loadSidebar(); checkStatus();
+// ---------- attaching files ----------
+let pending = [];  // {name, id?, pages?, chars?, error?}
+function sizeLabel(f) { return f.pages ? `${f.pages} page${f.pages === 1 ? "" : "s"}` : f.chars ? `${Math.max(1, Math.round(f.chars / 1000))}k chars` : ""; }
+function chipEl(f, onRemove) {
+  const c = document.createElement("div"); c.className = "chip" + (f.error ? " err" : "");
+  c.innerHTML = "📄 <span></span><small></small>"; c.title = f.error || f.name;
+  c.querySelector("span").textContent = f.name;
+  c.querySelector("small").textContent = f.error ? "can't read" : f.id ? sizeLabel(f) : "reading…";
+  if (onRemove) c.appendChild(button("✕", onRemove, "Remove"));
+  return c;
+}
+function drawPending() {
+  const box = $("pending"); box.innerHTML = "";
+  pending.forEach((f, i) => box.appendChild(chipEl(f, () => { pending.splice(i, 1); drawPending(); })));
+}
+function addFiles(list) {
+  for (const file of list) {
+    const p = {name: file.name}; pending.push(p);
+    if (file.size > 50 * 1024 * 1024) { p.error = "That file is too big (the limit is 50 MB)."; continue; }
+    const r = new FileReader();
+    r.onload = async () => {
+      try {
+        const res = await fetch("/api/upload", {method: "POST", body: JSON.stringify({name: file.name, data: r.result.split(",")[1] || ""})});
+        const j = await res.json();
+        if (j.error) p.error = j.error; else Object.assign(p, j);
+      } catch { p.error = "Couldn't upload that file."; }
+      drawPending();
+      if (p.error) alertBanner(p.name + ": " + p.error);
+    };
+    r.readAsDataURL(file);
+  }
+  drawPending(); input.focus();
+}
+function alertBanner(msg) {
+  if (downloading) return;
+  banner.textContent = msg; banner.style.display = "block";
+  setTimeout(() => { if (banner.textContent === msg) banner.style.display = "none"; }, 6000);
+}
+$("attach").onclick = () => $("fileinput").click();
+$("fileinput").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
+let dragDepth = 0;
+document.addEventListener("dragenter", e => { if (e.dataTransfer?.types?.includes("Files")) { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); } });
+document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove("dragging"); } });
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
+  if (e.dataTransfer?.files?.length) addFiles([...e.dataTransfer.files]);
+});
+
+// ---------- settings + memory ----------
+let prefs = {};
+function choose(groupId, value) { document.querySelectorAll(`#${groupId} .pbtn`).forEach(b => b.classList.toggle("on", b.dataset.v === value)); }
+function chosen(groupId) { return document.querySelector(`#${groupId} .pbtn.on`)?.dataset.v; }
+["lengths", "defmode"].forEach(g => document.querySelectorAll(`#${g} .pbtn`).forEach(b => b.onclick = () => choose(g, b.dataset.v)));
+$("temp").oninput = () => $("tempval").textContent = (+$("temp").value).toFixed(1);
+function drawMemory(items) {
+  const ul = $("memlist"); ul.innerHTML = "";
+  if (!items.length) ul.innerHTML = '<li style="color:var(--muted)"><span>Nothing remembered yet.</span></li>';
+  for (const m of items) {
+    const li = document.createElement("li"); li.innerHTML = "<span></span>";
+    li.querySelector("span").textContent = m.text;
+    li.appendChild(button("✕", async () => drawMemory(await (await fetch("/api/memory/delete", {method: "POST", body: JSON.stringify({id: m.id})})).json()), "Forget this"));
+    ul.appendChild(li);
+  }
+}
+async function loadPrefs() { try { prefs = await (await fetch("/api/settings")).json(); } catch {} }
+async function openSettings() {
+  await loadPrefs();
+  choose("lengths", prefs.answer_length); choose("defmode", prefs.default_mode);
+  $("temp").value = prefs.temperature; $("tempval").textContent = (+prefs.temperature).toFixed(1);
+  $("prompt").value = prefs.system_prompt || prefs.default_system_prompt;
+  $("usemem").checked = prefs.use_memory;
+  drawMemory(prefs.memory || []);
+  $("settings").classList.add("open");
+}
+$("gear").onclick = openSettings;
+$("cancelset").onclick = () => $("settings").classList.remove("open");
+$("settings").onclick = e => { if (e.target.id === "settings") $("settings").classList.remove("open"); };
+$("resetprompt").onclick = () => $("prompt").value = prefs.default_system_prompt;
+$("memadd").onclick = async () => {
+  const t = $("memnew").value.trim(); if (!t) return;
+  drawMemory(await (await fetch("/api/memory/add", {method: "POST", body: JSON.stringify({text: t})})).json());
+  $("memnew").value = ""; $("memnew").focus();
+};
+$("memnew").onkeydown = e => { if (e.key === "Enter") $("memadd").click(); };
+$("memclear").onclick = async () => {
+  if ($("memclear").textContent !== "Click again to confirm") { $("memclear").textContent = "Click again to confirm"; return; }
+  drawMemory(await (await fetch("/api/memory/clear", {method: "POST"})).json());
+  $("memclear").textContent = "Forget everything";
+};
+$("saveset").onclick = async () => {
+  const p = $("prompt").value.trim();
+  prefs = {...prefs, ...await (await fetch("/api/settings", {method: "POST", body: JSON.stringify({
+    answer_length: chosen("lengths"), default_mode: chosen("defmode"), temperature: +$("temp").value,
+    system_prompt: p === prefs.default_system_prompt ? "" : p, use_memory: $("usemem").checked })})).json()};
+  $("settings").classList.remove("open");
+};
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && $("settings").classList.contains("open")) $("settings").classList.remove("open");
+  if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); openSettings(); }  // Cmd+, opens settings
+});
+
+render(); loadSidebar(); checkStatus(); loadPrefs();
 </script>
 </body>
 </html>
