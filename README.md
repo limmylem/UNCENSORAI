@@ -11,6 +11,10 @@ Model: picked automatically to suit your computer's memory, from 4B up to 30B un
    System Settings > Privacy & Security and click **Open Anyway**. (The app isn't signed by Apple.)
 5. First launch sets itself up (about a minute), then downloads the AI model inside the window (once).
 
+**Updates are automatic:** each time you open the app, it checks this repository and downloads the
+newest version if there is one. The version number is shown at the top right of the window.
+
+Chats are saved in `~/Library/Application Support/Local AI/chats`.
 Problems? The log is at `~/Library/Application Support/Local AI/log.txt`.
 To rebuild the app from this code: `bash mac/build_app.sh`, then copy `dist/Local-AI-Mac.zip` to the top folder.
 
@@ -37,7 +41,11 @@ while you chat, and close it to stop the AI.
     headings, tables and numbered sources. Takes a minute or two.
 - **🧠 Deep think**: the AI reasons step by step before answering. Slower, but better for hard questions.
   Click "Thought for …s" above an answer to read its reasoning.
-- **New chat** clears the conversation. The dropdown at the top switches between downloaded models.
+- **Past chats** are saved automatically and listed in the sidebar (☰ shows or hides it). Hover a chat and
+  click ✕ twice to delete it. **Cmd+N** starts a new chat.
+- **■ Stop** (or Esc) stops an answer partway. Hover a message for **Copy**, **✏️ Edit** (change your
+  message and resend it) or **↻ Regenerate** (get a different answer).
+- The dropdown at the top switches between downloaded models.
 - Prefer the terminal? Run `python assistant.py`.
 
 ## Which model it uses
@@ -63,3 +71,9 @@ It loads automatically the next time you start the AI.
 - `brain.py`: talks to the model and runs tools
 - `tools/`: the AI's abilities (web search, reading pages)
 - `config.json`: settings
+
+## Releasing an update
+Increase the number in `VERSION` with every change pushed to `main`. Mac apps see the new number on
+their next launch and download the update. Changes to `mac/launcher.sh` or `mac/Info.plist` are the
+exception: they need a new app download, so rebuild with `bash mac/build_app.sh` and copy
+`dist/Local-AI-Mac.zip` to the top folder.

@@ -57,7 +57,6 @@ class Brain:
             self.set_model(pick_model()["model"])
         else:
             self.set_model(CONFIG["model"])
-        self.reset()
 
     # ---------- setup ----------
     def set_model(self, name):
@@ -66,9 +65,9 @@ class Brain:
         self.context_length = entry["context_length"] if entry else CONFIG["context_length"]
         self.size_gb = entry["size_gb"] if entry else None
 
-    def reset(self):
+    def system_message(self):
         today = datetime.date.today().strftime("%A %d %B %Y")
-        self.messages = [{"role": "system", "content": f"{CONFIG['system_prompt']}\nToday's date is {today}."}]
+        return {"role": "system", "content": f"{CONFIG['system_prompt']}\nToday's date is {today}."}
 
     def status(self):
         """Is Ollama running, and is the model downloaded?"""
@@ -174,8 +173,8 @@ class Brain:
         return f"Web research notes:\n\n{notes}\n\n---\n{how}\n\nQuestion: {text}"
 
     # ---------- chatting ----------
-    def ask(self, text, mode="auto", think=False):
-        """Run one user turn. mode: 'auto' (the model decides when to search), 'web' (quick search first)
+    def ask(self, history, text, mode="auto", think=False):
+        """Run one user turn. history: earlier turns of this chat, as [{'role', 'content'}, ...]. mode: 'auto' (the model decides when to search), 'web' (quick search first)
         or 'research' (several searches, many pages, long report). Yields events for the window:
         stage, tool, thinking, token, done, error."""
         content, use_tools = text, True
@@ -200,14 +199,15 @@ class Brain:
         except Exception as e:
             yield {"type": "error", "text": f"Web search failed ({e}). Answering without it."}
 
-        self.messages.append({"role": "user", "content": content})
-        question_index = len(self.messages) - 1
+        messages = [self.system_message()]
+        messages += [{"role": t["role"], "content": t["content"]} for t in history[-40:] if t.get("content")]
+        messages.append({"role": "user", "content": content})
         try:
             for _ in range(CONFIG["max_tool_rounds"]):
                 answer, calls = "", []
                 stream = self.client.chat(
                     model=self.model,
-                    messages=self.messages,
+                    messages=messages,
                     tools=[t.TOOL for t in self.tools.values()] if use_tools else None,
                     options={"num_ctx": self.context_length},
                     think=think,
@@ -222,7 +222,7 @@ class Brain:
                         yield {"type": "token", "text": msg.content}
                     if msg.tool_calls:
                         calls.extend(msg.tool_calls)
-                self.messages.append({"role": "assistant", "content": answer, "tool_calls": calls or None})
+                messages.append({"role": "assistant", "content": answer, "tool_calls": calls or None})
                 if not calls:
                     yield {"type": "done"}
                     return
@@ -233,12 +233,7 @@ class Brain:
                         result = self.tools[name].run(**args)
                     except Exception as e:  # tell the model the tool failed
                         result = f"Error: {e}"
-                    self.messages.append({"role": "tool", "content": str(result)[:8000], "tool_name": name})
+                    messages.append({"role": "tool", "content": str(result)[:8000], "tool_name": name})
             yield {"type": "error", "text": "Stopped after too many tool calls."}
         except Exception as e:
             yield {"type": "error", "text": str(e)}
-        finally:
-            # Keep the plain question in memory instead of pages of research notes,
-            # so long chats don't run out of room. The answer already holds what was found.
-            if content != text and question_index < len(self.messages):
-                self.messages[question_index] = {"role": "user", "content": text}

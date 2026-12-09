@@ -6,33 +6,60 @@
 <title>Local AI</title>
 <style>
   :root {
-    --bg: #15161a; --panel: #1d1f24; --line: #2a2d34; --text: #e6e6e6; --muted: #8b8f98;
-    --me: #2f5fd0; --accent: #6b9cff; --code: #111215; --green: #8fd6a8; --purple: #c3a6ff;
+    --bg: #15161a; --panel: #1d1f24; --side: #111215; --line: #2a2d34; --text: #e6e6e6; --muted: #8b8f98;
+    --me: #2f5fd0; --accent: #6b9cff; --code: #111215; --green: #8fd6a8; --purple: #c3a6ff; --red: #ff7b7b;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
-         display: flex; flex-direction: column; }
-  header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
+         display: flex; overflow: hidden; }
+  button { font: inherit; }
+
+  /* sidebar */
+  #side { width: 260px; flex: none; background: var(--side); border-right: 1px solid var(--line);
+          display: flex; flex-direction: column; }
+  body.noside #side { display: none; }
+  #newchat { margin: 12px; background: none; color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+             padding: 9px 12px; cursor: pointer; text-align: left; font-size: 14px; }
+  #newchat:hover { background: var(--panel); }
+  #chats { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+  .group { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin: 12px 8px 4px; }
+  .item { display: flex; align-items: center; border-radius: 8px; padding: 7px 8px; cursor: pointer; font-size: 14px; }
+  .item:hover { background: var(--panel); }
+  .item.active { background: #262a33; }
+  .item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item button { display: none; background: none; border: none; color: var(--muted); cursor: pointer; padding: 0 4px;
+                 font-size: 13px; border-radius: 6px; }
+  .item:hover button, .item button.confirm { display: block; }
+  .item button:hover { color: var(--red); }
+  .item button.confirm { color: #1a0b0b; background: var(--red); padding: 1px 7px; }
+  #sideempty { color: var(--muted); font-size: 13px; padding: 8px; }
+
+  /* main column */
+  #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 20px 10px 12px; border-bottom: 1px solid var(--line); }
+  #toggle { background: none; border: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 2px 8px; border-radius: 6px; }
+  #toggle:hover { background: var(--panel); color: var(--text); }
   header h1 { font-size: 16px; margin: 0; font-weight: 600; }
   #model { color: var(--muted); font-size: 13px; background: var(--panel); border: 1px solid var(--line);
-           border-radius: 8px; padding: 5px 8px; max-width: 360px; }
-  #newchat { margin-left: auto; background: none; color: var(--text); border: 1px solid var(--line);
-             border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
-  #newchat:hover { border-color: var(--muted); }
+           border-radius: 8px; padding: 5px 8px; max-width: 320px; }
+  #version { margin-left: auto; color: var(--muted); font-size: 12px; }
   #banner { display: none; background: #4a2a12; color: #ffd8b0; padding: 10px 20px; font-size: 14px; }
   #banner .bar { height: 6px; background: #2a1708; border-radius: 3px; margin-top: 8px; overflow: hidden; }
   #banner .bar div { height: 100%; width: 0; background: #ffb066; transition: width .3s; }
   #chat { flex: 1; overflow-y: auto; padding: 24px 0; }
   .wrap { max-width: 820px; margin: 0 auto; padding: 0 20px; }
-  .msg { margin: 0 0 18px; display: flex; }
-  .msg.me { justify-content: flex-end; }
+
+  /* messages */
+  .msg { margin: 0 0 18px; display: flex; flex-direction: column; }
+  .msg.me { align-items: flex-end; }
+  .msg.ai { align-items: flex-start; }
   .bubble { max-width: 88%; padding: 10px 14px; border-radius: 14px; overflow-wrap: anywhere; }
   .me .bubble { background: var(--me); color: #fff; border-bottom-right-radius: 4px; white-space: pre-wrap; }
   .ai .bubble { background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
-  .bubble p { margin: 0 0 10px; } .bubble > div > :last-child { margin-bottom: 0; }
+  .bubble p { margin: 0 0 10px; } .body > :last-child { margin-bottom: 0; }
   .bubble h3 { font-size: 17px; margin: 16px 0 6px; } .bubble h4 { font-size: 15px; margin: 14px 0 6px; }
-  .bubble h3:first-child, .bubble h4:first-child { margin-top: 0; }
+  .body > h3:first-child, .body > h4:first-child { margin-top: 0; }
   .bubble pre { background: var(--code); padding: 10px; border-radius: 8px; overflow-x: auto; }
   .bubble code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
   .bubble :not(pre) > code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
@@ -43,21 +70,35 @@
   .bubble th { background: #25282f; }
   .bubble blockquote { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
   .tools { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
-  .tools summary { cursor: pointer; }
+  .tools summary, details.think summary { cursor: pointer; }
   .tool { margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   details.think { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
-  details.think summary { cursor: pointer; color: var(--purple); }
+  details.think summary { color: var(--purple); }
   details.think div { white-space: pre-wrap; border-left: 2px solid var(--line); padding: 4px 0 4px 10px; margin-top: 6px;
                       max-height: 300px; overflow-y: auto; }
   .typing { color: var(--muted); }
-  .error { color: #ff8a8a; }
+  .error { color: var(--red); }
+  .note { color: var(--muted); font-size: 13px; font-style: italic; }
+  .actions { display: flex; gap: 4px; margin-top: 4px; opacity: 0; transition: opacity .15s; }
+  .msg:hover .actions, .msg.last .actions { opacity: 1; }
+  .actions button { background: none; border: none; color: var(--muted); font-size: 12px; cursor: pointer;
+                    padding: 3px 8px; border-radius: 6px; }
+  .actions button:hover { background: var(--panel); color: var(--text); }
+  .editbox { width: min(640px, 88%); }
+  .editbox textarea { width: 100%; min-height: 80px; }
+  .editbox .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+  .editbox button { border-radius: 8px; padding: 6px 14px; cursor: pointer; border: 1px solid var(--line);
+                    background: var(--panel); color: var(--text); }
+  .editbox button.primary { background: var(--accent); color: #0b1430; border-color: var(--accent); font-weight: 600; }
   #empty { text-align: center; color: var(--muted); margin-top: 14vh; }
   #empty h2 { color: var(--text); font-weight: 600; margin-bottom: 6px; }
   #empty ul { text-align: left; display: table; margin: 14px auto 0; font-size: 14px; }
+
+  /* input */
   footer { border-top: 1px solid var(--line); padding: 10px 0 16px; }
   .controls { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .seg button, #think { background: var(--panel); color: var(--muted); border: none; padding: 6px 12px; font: inherit;
+  .seg button, #think { background: var(--panel); color: var(--muted); border: none; padding: 6px 12px;
                         font-size: 13px; cursor: pointer; }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button.on { background: var(--green); color: #0b1f12; font-weight: 600; }
@@ -69,44 +110,105 @@
              border-radius: 12px; padding: 12px 14px; font: inherit; max-height: 200px; outline: none; }
   textarea:focus { border-color: var(--accent); }
   #send { background: var(--accent); color: #0b1430; border: none; border-radius: 12px; padding: 12px 18px;
-          font: inherit; font-weight: 600; cursor: pointer; }
+          font-weight: 600; cursor: pointer; min-width: 76px; }
+  #send.stop { background: var(--red); color: #1a0b0b; }
   #send:disabled { opacity: .4; cursor: default; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Local AI</h1><select id="model" title="Switch model (only downloaded models are listed)"></select>
-  <button id="newchat" title="Start a new conversation">New chat</button>
-</header>
-<div id="banner"></div>
-<main id="chat"><div class="wrap" id="log"></div></main>
-<footer><div class="wrap">
-  <div class="controls">
-    <div class="seg" id="modes">
-      <button data-mode="auto" title="The AI decides when to search the web">Auto</button>
-      <button data-mode="web" title="Quick web search for every message">🌐 Web</button>
-      <button data-mode="research" title="Several searches, reads many pages, writes a detailed report">📚 Research</button>
+<aside id="side">
+  <button id="newchat">＋ New chat</button>
+  <div id="chats"></div>
+</aside>
+<div id="main">
+  <header>
+    <button id="toggle" title="Show or hide past chats">☰</button>
+    <h1>Local AI</h1><select id="model" title="Switch model (only downloaded models are listed)"></select>
+    <span id="version"></span>
+  </header>
+  <div id="banner"></div>
+  <main id="chat"><div class="wrap" id="log"></div></main>
+  <footer><div class="wrap">
+    <div class="controls">
+      <div class="seg" id="modes">
+        <button data-mode="auto" title="The AI decides when to search the web">Auto</button>
+        <button data-mode="web" title="Quick web search for every message">🌐 Web</button>
+        <button data-mode="research" title="Several searches, reads many pages, writes a detailed report">📚 Research</button>
+      </div>
+      <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
+      <span id="modehint"></span>
     </div>
-    <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
-    <span id="modehint"></span>
-  </div>
-  <form id="form">
-    <textarea id="input" rows="1" placeholder="Message Local AI…" autofocus></textarea>
-    <button id="send" type="submit">Send</button>
-  </form>
-</div></footer>
+    <form id="form">
+      <textarea id="input" rows="1" placeholder="Message Local AI…" autofocus></textarea>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </div></footer>
+</div>
 
 <script>
 const $ = id => document.getElementById(id);
 const log = $("log"), input = $("input"), send = $("send"), banner = $("banner");
-let busy = false;
+let busy = false, downloading = false;
+let currentId = null, turns = [];
 const EMPTY = `<div id="empty"><h2>What do you want to know?</h2><div>Runs privately on your Mac.</div>
   <ul><li><b>🌐 Web</b>: searches the internet for every message</li>
   <li><b>📚 Research</b>: several searches, reads many pages, writes a detailed report</li>
   <li><b>🧠 Deep think</b>: reasons step by step first. Slower, smarter</li></ul></div>`;
-log.innerHTML = EMPTY;
 
-// ----- mode + deep think (remembered between launches) -----
+// ---------- sidebar ----------
+if (localStorage.getItem("side") === "0" || innerWidth < 700) document.body.classList.add("noside");
+$("toggle").onclick = () => { document.body.classList.toggle("noside");
+  localStorage.setItem("side", document.body.classList.contains("noside") ? "0" : "1"); };
+
+function groupName(ts) {
+  const d = new Date(ts * 1000), now = new Date(), day = 864e5;
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (d >= start) return "Today";
+  if (d >= start - day) return "Yesterday";
+  if (d >= start - 7 * day) return "Previous 7 days";
+  if (d >= start - 30 * day) return "Previous 30 days";
+  return "Older";
+}
+async function loadSidebar() {
+  let list = [];
+  try { list = await (await fetch("/api/chats")).json(); } catch {}
+  const box = $("chats"); box.innerHTML = "";
+  if (!list.length) { box.innerHTML = '<div id="sideempty">Your chats will appear here.</div>'; return; }
+  let last = "";
+  for (const c of list) {
+    const g = groupName(c.updated);
+    if (g !== last) { box.insertAdjacentHTML("beforeend", `<div class="group">${g}</div>`); last = g; }
+    const it = document.createElement("div"); it.className = "item" + (c.id === currentId ? " active" : "");
+    it.innerHTML = `<span></span><button title="Delete chat">✕</button>`;
+    it.querySelector("span").textContent = c.title; it.title = c.title;
+    it.onclick = () => openChat(c.id);
+    const del = it.querySelector("button");
+    del.onclick = async e => {
+      e.stopPropagation();
+      if (!del.classList.contains("confirm")) { del.classList.add("confirm"); del.textContent = "Delete"; return; }
+      await fetch("/api/delete", {method: "POST", body: JSON.stringify({id: c.id})});
+      if (c.id === currentId) newChat();
+      loadSidebar();
+    };
+    it.onmouseleave = () => { del.classList.remove("confirm"); del.textContent = "✕"; };
+    box.appendChild(it);
+  }
+}
+async function openChat(id) {
+  if (busy) return;
+  const chat = await (await fetch("/api/chats/" + id)).json();
+  if (chat.error) { loadSidebar(); return; }
+  currentId = id; turns = chat.turns; render(); loadSidebar();
+  $("chat").scrollTop = $("chat").scrollHeight;
+  if (innerWidth < 700) document.body.classList.add("noside");
+}
+function newChat() {
+  if (busy) return;
+  currentId = null; turns = []; render(); loadSidebar(); input.focus();
+}
+$("newchat").onclick = newChat;
+
+// ---------- mode + deep think (remembered) ----------
 let mode = localStorage.getItem("mode") || "auto";
 let think = localStorage.getItem("think") === "1";
 const HINTS = { auto: "The AI decides when to search", web: "Searches the web for every message",
@@ -116,13 +218,12 @@ function showControls() {
   $("think").classList.toggle("on", think);
   $("modehint").textContent = HINTS[mode] + (think ? " · thinks first" : "");
 }
-document.querySelectorAll("#modes button").forEach(b => b.addEventListener("click", () => {
-  mode = b.dataset.mode; localStorage.setItem("mode", mode); showControls(); input.focus();
-}));
-$("think").addEventListener("click", () => { think = !think; localStorage.setItem("think", think ? "1" : "0"); showControls(); input.focus(); });
+document.querySelectorAll("#modes button").forEach(b => b.onclick = () => {
+  mode = b.dataset.mode; localStorage.setItem("mode", mode); showControls(); input.focus(); });
+$("think").onclick = () => { think = !think; localStorage.setItem("think", think ? "1" : "0"); showControls(); input.focus(); };
 showControls();
 
-// ----- markdown -----
+// ---------- markdown ----------
 function esc(s) { return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function md(src) {
   src = src.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim();
@@ -136,7 +237,6 @@ function md(src) {
     .replace(/(^|[\s(])(https?:\/\/[^\s<)\]]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
   const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => inline(c.trim()));
   let html = "";
-  // split into blocks at blank lines, and also before headings so "## Title\ntext" works
   for (const para of src.replace(/\n(#{1,6}\s)/g, "\n\n$1").split(/\n{2,}/)) {
     const lines = para.split("\n").filter(l => l.trim() !== "");
     if (!lines.length) continue;
@@ -144,7 +244,8 @@ function md(src) {
     if (/^\u0000\d+\u0000$/.test(para.trim())) { html += para.trim(); continue; }
     const h = first.match(/^(#{1,6})\s+(.*)/);
     if (h) {
-      html += (h[1].length <= 2 ? "<h3>" : "<h4>") + inline(h[2]) + (h[1].length <= 2 ? "</h3>" : "</h4>");
+      const tag = h[1].length <= 2 ? "h3" : "h4";
+      html += `<${tag}>${inline(h[2])}</${tag}>`;
       if (lines.length > 1) html += md(lines.slice(1).join("\n"));
       continue;
     }
@@ -164,15 +265,92 @@ function md(src) {
   return html.replace(/\u0000(\d+)\u0000/g, (_, i) => `<pre><code>${esc(blocks[i])}</code></pre>`);
 }
 
-// ----- chat -----
-function add(cls) {
-  $("empty")?.remove();
-  const row = document.createElement("div"); row.className = "msg " + cls;
-  const b = document.createElement("div"); b.className = "bubble"; row.appendChild(b);
-  log.appendChild(row); return b;
+// ---------- rendering messages ----------
+function button(label, fn, title) {
+  const b = document.createElement("button"); b.type = "button"; b.textContent = label; b.onclick = fn;
+  if (title) b.title = title; return b;
 }
-const scroll = () => { const c = $("chat"); if (c.scrollHeight - c.scrollTop - c.clientHeight < 150) c.scrollTop = c.scrollHeight; };
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const t = document.createElement("textarea"); t.value = text; document.body.appendChild(t); t.select();
+          document.execCommand("copy"); t.remove(); }
+  const old = btn.textContent; btn.textContent = "✓ Copied"; setTimeout(() => btn.textContent = old, 1200);
+}
 
+function userView(turn, i) {
+  const row = document.createElement("div"); row.className = "msg me";
+  const b = document.createElement("div"); b.className = "bubble"; b.textContent = turn.content;
+  const acts = document.createElement("div"); acts.className = "actions";
+  acts.append(button("✏️ Edit", () => startEdit(row, turn, i), "Change this message and send it again"),
+              button("Copy", e => copyText(turn.content, e.target)));
+  row.append(b, acts); return row;
+}
+function startEdit(row, turn, i) {
+  if (busy) return;
+  const box = document.createElement("div"); box.className = "editbox";
+  const ta = document.createElement("textarea"); ta.value = turn.content;
+  const r = document.createElement("div"); r.className = "row";
+  r.append(button("Cancel", () => render()),
+           Object.assign(button("Send", () => { const t = ta.value.trim(); if (t) { turns = turns.slice(0, i); askAI({text: t, edit_index: i}); } }), {className: "primary"}));
+  box.append(ta, r); row.replaceChildren(box); ta.focus();
+  ta.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); r.lastChild.click(); } if (e.key === "Escape") render(); };
+}
+
+function aiView(turn, isLast) {
+  const row = document.createElement("div"); row.className = "msg ai" + (isLast ? " last" : "");
+  const b = document.createElement("div"); b.className = "bubble"; row.appendChild(b);
+  const searches = (turn.tools || []).filter(t => t.name === "web_search").length;
+  const reads = (turn.tools || []).filter(t => t.name === "fetch_page").length;
+  if (turn.tools && turn.tools.length) {
+    const d = document.createElement("details"); d.className = "tools"; d.open = !!turn.live;
+    d.innerHTML = `<summary>🔎 ${searches} search${searches === 1 ? "" : "es"}${reads ? `, read ${reads} page${reads === 1 ? "" : "s"}` : ""}</summary>`;
+    for (const t of turn.tools) {
+      const line = document.createElement("div"); line.className = "tool";
+      line.textContent = t.name === "web_search" ? `Searched: ${t.args.query}` : t.name === "fetch_page" ? `Read: ${t.args.url}` : `Used ${t.name}`;
+      d.appendChild(line);
+    }
+    b.appendChild(d);
+  }
+  if (turn.thinking) {
+    const d = document.createElement("details"); d.className = "think";
+    const thinkingNow = turn.live && !turn.content;
+    d.open = thinkingNow;
+    d.innerHTML = `<summary>${thinkingNow ? "Thinking…" : "Show reasoning"}</summary><div></div>`;
+    d.querySelector("div").textContent = turn.thinking;
+    b.appendChild(d);
+  }
+  const body = document.createElement("div"); body.className = "body";
+  if (turn.content) body.innerHTML = md(turn.content);
+  else if (turn.live) body.innerHTML = `<span class="typing">${esc(turn.stage || "…")}</span>`;
+  else if (!turn.error) body.innerHTML = `<span class="typing">(no answer)</span>`;
+  if (turn.error) body.insertAdjacentHTML("beforeend", `<p class="error">${esc(turn.error)}</p>`);
+  if (turn.stopped) body.insertAdjacentHTML("beforeend", `<p class="note">Stopped.</p>`);
+  b.appendChild(body);
+  if (!turn.live) {
+    const acts = document.createElement("div"); acts.className = "actions";
+    if (turn.content) acts.append(button("Copy", e => copyText(turn.content, e.target)));
+    if (isLast) acts.append(button("↻ Regenerate", () => { if (!busy) { turns.pop(); askAI({regenerate: true}); } }, "Get a different answer"));
+    row.appendChild(acts);
+  }
+  return row;
+}
+
+function render() {
+  log.innerHTML = "";
+  if (!turns.length) { log.innerHTML = EMPTY; return; }
+  turns.forEach((t, i) => log.appendChild(t.role === "user" ? userView(t, i) : aiView(t, i === turns.length - 1)));
+}
+function renderLast() {
+  const last = log.lastElementChild, turn = turns[turns.length - 1];
+  const keepThinkScroll = last?.querySelector("details.think div");
+  const nearBottom = $("chat").scrollHeight - $("chat").scrollTop - $("chat").clientHeight < 150;
+  const fresh = aiView(turn, true);
+  if (last && last.classList.contains("ai")) last.replaceWith(fresh); else log.appendChild(fresh);
+  const td = fresh.querySelector("details.think div"); if (td && keepThinkScroll) td.scrollTop = td.scrollHeight;
+  if (nearBottom) $("chat").scrollTop = $("chat").scrollHeight;
+}
+
+// ---------- asking ----------
 async function* ndjson(res) {
   const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
   while (true) {
@@ -181,71 +359,66 @@ async function* ndjson(res) {
     while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line) yield JSON.parse(line); }
   }
 }
-
-async function ask(text) {
-  busy = true; send.disabled = true;
-  add("me").textContent = text;
-  $("chat").scrollTop = $("chat").scrollHeight;
-  const b = add("ai");
-  const tools = document.createElement("details"); tools.className = "tools"; tools.open = true; tools.style.display = "none";
-  const toolSum = document.createElement("summary"); tools.appendChild(toolSum);
-  const thinkBox = document.createElement("details"); thinkBox.className = "think"; thinkBox.style.display = "none";
-  thinkBox.innerHTML = "<summary>Thinking…</summary><div></div>";
-  const body = document.createElement("div");
-  b.append(tools, thinkBox, body);
-  const status = t => body.innerHTML = `<span class="typing">${esc(t)}</span>`;
-  status(think ? "Thinking…" : "…");
-  let answer = "", thoughts = "", nSearch = 0, nRead = 0, started = Date.now(), thinkStart = 0;
-  const updateToolSum = () => toolSum.textContent = `🔎 ${nSearch} search${nSearch === 1 ? "" : "es"}` + (nRead ? `, read ${nRead} page${nRead === 1 ? "" : "s"}` : "");
-  try {
-    const res = await fetch("/api/chat", { method: "POST", headers: {"Content-Type": "application/json"},
-                                           body: JSON.stringify({text, mode, think}) });
-    for await (const ev of ndjson(res)) {
-      if (ev.type === "token") {
-        if (thoughts && !answer) { thinkBox.open = false; thinkBox.querySelector("summary").textContent = `Thought for ${Math.round((Date.now() - thinkStart) / 1000)}s (click to read)`; }
-        answer += ev.text; body.innerHTML = md(answer) || '<span class="typing">…</span>';
-      } else if (ev.type === "thinking") {
-        if (!thoughts) { thinkStart = Date.now(); thinkBox.style.display = ""; thinkBox.open = true; }
-        thoughts += ev.text; const d = thinkBox.querySelector("div"); d.textContent = thoughts; d.scrollTop = d.scrollHeight;
-        if (!answer) status("Thinking…");
-      } else if (ev.type === "stage") {
-        status(ev.text);
-      } else if (ev.type === "tool") {
-        tools.style.display = "";
-        const t = document.createElement("div"); t.className = "tool";
-        if (ev.name === "web_search") { nSearch++; t.textContent = `Searched: ${ev.args.query}`; }
-        else if (ev.name === "fetch_page") { nRead++; t.textContent = `Read: ${ev.args.url}`; }
-        else t.textContent = `Used ${ev.name}`;
-        tools.appendChild(t); updateToolSum();
-        if (mode === "auto") { answer = ""; status(ev.name === "fetch_page" ? "Reading…" : "Searching…"); }
-        else status(ev.name === "fetch_page" ? "Reading pages…" : "Searching…");
-      } else if (ev.type === "error") {
-        body.insertAdjacentHTML("beforeend", `<p class="error">${esc(ev.text)}</p>`);
-      }
-      scroll();
-    }
-    if (nSearch) tools.open = false;
-  } catch (e) { body.innerHTML = `<p class="error">Couldn't reach the Local AI program. Is it still running?</p>`; }
-  if (!answer && body.querySelector(".typing")) body.innerHTML = "<p class='typing'>(no answer)</p>";
-  busy = false; send.disabled = false; input.focus();
+function setBusy(on) {
+  busy = on;
+  send.textContent = on ? "■ Stop" : "Send"; send.classList.toggle("stop", on);
 }
 
-$("form").addEventListener("submit", e => {
-  e.preventDefault(); const text = input.value.trim();
-  if (!text || busy) return; input.value = ""; input.style.height = ""; ask(text);
+async function askAI(extra) {
+  setBusy(true);
+  if (extra.text !== undefined) turns.push({role: "user", content: extra.text});
+  const turn = {role: "assistant", content: "", thinking: "", tools: [], live: true, stage: think ? "Thinking…" : "…"};
+  turns.push(turn);
+  render(); $("chat").scrollTop = $("chat").scrollHeight;
+  let lastDraw = 0;
+  const draw = force => { const now = Date.now(); if (force || now - lastDraw > 50) { lastDraw = now; renderLast(); } };
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: {"Content-Type": "application/json"},
+                                           body: JSON.stringify({...extra, chat_id: currentId, mode, think}) });
+    if (!res.ok) throw new Error((await res.json()).error || res.status);
+    for await (const ev of ndjson(res)) {
+      if (ev.type === "chat") { const isNew = currentId !== ev.id; currentId = ev.id; if (isNew) loadSidebar(); continue; }
+      if (ev.type === "token") turn.content += ev.text;
+      else if (ev.type === "thinking") { turn.thinking += ev.text; turn.stage = "Thinking…"; }
+      else if (ev.type === "stage") turn.stage = ev.text;
+      else if (ev.type === "tool") {
+        turn.tools.push({name: ev.name, args: ev.args});
+        if (mode === "auto") turn.content = "";
+        turn.stage = ev.name === "fetch_page" ? "Reading pages…" : "Searching…";
+      }
+      else if (ev.type === "error") turn.error = ev.text;
+      draw(ev.type !== "token" && ev.type !== "thinking");
+    }
+  } catch (e) {
+    if (!turn.stopped) turn.error = "Couldn't reach the Local AI program. Quit and reopen the app.";
+  }
+  turn.live = false;
+  setBusy(false); render(); loadSidebar(); input.focus();
+}
+
+$("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (busy) {  // Stop button
+    turns[turns.length - 1].stopped = true;
+    await fetch("/api/stop", {method: "POST"});
+    return;
+  }
+  const text = input.value.trim();
+  if (!text || downloading) return;
+  input.value = ""; input.style.height = ""; askAI({text});
 });
-input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
+input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!busy) $("form").requestSubmit(); } });
 input.addEventListener("input", () => { input.style.height = ""; input.style.height = input.scrollHeight + "px"; });
-$("newchat").addEventListener("click", async () => {
-  if (busy) return; await fetch("/api/reset", {method: "POST"});
-  log.innerHTML = EMPTY; input.focus();
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && busy) $("form").requestSubmit();                         // Esc stops
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); newChat(); }  // Cmd+N
 });
 
-// ----- status, model download, model picker -----
-let downloading = false;
+// ---------- status, model download, model picker ----------
 async function checkStatus() {
   try {
     const s = await (await fetch("/api/status")).json();
+    if (s.version) $("version").textContent = "v" + s.version;
     loadModels();
     if (s.ok) { banner.style.display = "none"; return; }
     banner.textContent = s.problem; banner.style.display = "block";
@@ -277,11 +450,12 @@ async function loadModels() {
     modelSel.innerHTML = names.map(n => `<option ${n === m.current ? "selected" : ""}>${esc(n)}</option>`).join("");
   } catch {}
 }
-modelSel.addEventListener("change", async () => {
+modelSel.onchange = async () => {
   await fetch("/api/model", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({model: modelSel.value})});
   checkStatus();
-});
-checkStatus();
+};
+
+render(); loadSidebar(); checkStatus();
 </script>
 </body>
 </html>

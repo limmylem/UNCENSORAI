@@ -40,18 +40,45 @@ if ! ollama_up; then
   for _ in $(seq 1 30); do ollama_up && break; sleep 1; done
 fi
 
-# 3. Python packages: first launch, or after an update changes them
+# 3. Auto-update: if GitHub has a newer version, download it. Never blocks using the app offline.
+REPO="limmylem/uncensorai"
+BUNDLED="$RES/app"            # the code that came inside the app
+UPD="$DATA/app"               # newer code downloaded from GitHub
+notify() { osascript -e "display notification \"$1\" with title \"Local AI\"" >/dev/null 2>&1; }
+ver() { local v; v=$(tr -dc '0-9' < "$1/VERSION" 2>/dev/null); echo "${v:-0}"; }
+CURRENT=$(ver "$UPD"); [ "$(ver "$BUNDLED")" -gt "$CURRENT" ] && CURRENT=$(ver "$BUNDLED")
+LATEST=$(curl -fsSL -m 5 "https://raw.githubusercontent.com/$REPO/main/VERSION" 2>/dev/null | tr -dc '0-9')
+echo "version: running $CURRENT, latest on GitHub ${LATEST:-unknown}"
+if [ -n "$LATEST" ] && [ "$LATEST" -gt "$CURRENT" ]; then
+  notify "Updating to version $LATEST…"
+  TMP=$(mktemp -d)
+  if curl -fsSL -m 180 -o "$TMP/update.zip" "https://github.com/$REPO/archive/refs/heads/main.zip" \
+     && unzip -q "$TMP/update.zip" -d "$TMP/x" && NEW=$(echo "$TMP"/x/*) && [ -f "$NEW/app.py" ] && [ -f "$NEW/VERSION" ]; then
+    rm -rf "$UPD.old"; [ -d "$UPD" ] && mv "$UPD" "$UPD.old"
+    mv "$NEW" "$UPD" && rm -rf "$UPD.old"
+    notify "Updated to version $(ver "$UPD")"
+  else
+    echo "update download failed; using the current version"
+  fi
+  rm -rf "$TMP"
+fi
+APPDIR="$BUNDLED"
+[ "$(ver "$UPD")" -gt "$(ver "$BUNDLED")" ] && APPDIR="$UPD"
+echo "running code from $APPDIR"
+
+# 4. Python packages: first launch, or after an update changes them
 VENV="$DATA/venv"
-if [ ! -x "$VENV/bin/python" ] || ! cmp -s "$RES/app/requirements.txt" "$VENV/.requirements"; then
+if [ ! -x "$VENV/bin/python" ] || ! cmp -s "$APPDIR/requirements.txt" "$VENV/.requirements"; then
   osascript -e 'display notification "Setting up. First launch only, takes about a minute." with title "Local AI"'
   rm -rf "$VENV"
-  if "$PY" -m venv "$VENV" && "$VENV/bin/pip" install --disable-pip-version-check -q -r "$RES/app/requirements.txt"; then
-    cp "$RES/app/requirements.txt" "$VENV/.requirements"
+  if "$PY" -m venv "$VENV" && "$VENV/bin/pip" install --disable-pip-version-check -q -r "$APPDIR/requirements.txt"; then
+    cp "$APPDIR/requirements.txt" "$VENV/.requirements"
   else
     alert "Setup failed. Check your internet connection and try again. Details: ~/Library/Application Support/Local AI/log.txt"
     exit 1
   fi
 fi
 
-# 4. Open the app window
-cd "$RES/app" && exec "$VENV/bin/python" desktop.py
+# 5. Open the app window (chats are saved in ~/Library/Application Support/Local AI/chats)
+export LOCALAI_DATA="$DATA"
+cd "$APPDIR" && exec "$VENV/bin/python" desktop.py
