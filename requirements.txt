@@ -1,0 +1,4 @@
+ollama>=0.5
+ddgs
+requests
+beautifulsoup4
