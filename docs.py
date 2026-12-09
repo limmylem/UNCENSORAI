@@ -160,3 +160,16 @@ def save(filename, content, title=None):
     else:
         path.write_text(content)
     return path
+
+
+def save_bytes(relative_name, data):
+    """Save raw bytes (e.g. a picture) under Downloads/Local AI, without overwriting. Returns the Path."""
+    sub, _, name = relative_name.rpartition("/")
+    folder = FOLDER / sub if sub else FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    stem, ext = (name.rsplit(".", 1)[0], "." + name.rsplit(".", 1)[1]) if "." in name else (name, "")
+    path, n = folder / name, 2
+    while path.exists():
+        path, n = folder / f"{stem} ({n}){ext}", n + 1
+    path.write_bytes(data)
+    return path

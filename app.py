@@ -16,8 +16,10 @@ import chats
 import docs
 import files
 import library
+import links
 import memory
 import phone
+import pictures
 import projects
 import settings
 import voice
@@ -189,6 +191,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/stop":
             stop.set()
+            pictures.cancel()
             for a in list(approvals.values()):
                 a["event"].set()
             self.send_json({"ok": True})
@@ -337,6 +340,31 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             self.emit({"error": f"Voice problem: {e}"})
 
+    def read_links(self, text, user_turn, reply):
+        """YouTube videos and web pages linked in the message are read and attached to it like files."""
+        have = {f["name"] for f in user_turn.get("attachments", [])}
+        added = False
+        for url in links.find(text):
+            if stop.is_set():
+                break
+            yt = bool(links.YOUTUBE.search(url))
+            self.emit({"type": "stage", "text": "Reading the video's captions…" if yt else "Reading the page…"})
+            try:
+                name, body = links.read(url)
+                if name in have:
+                    continue
+                item = files.save(name, body.encode())
+                user_turn.setdefault("attachments", []).append(
+                    {"id": item["id"], "name": item["name"], "pages": None, "kind": "doc"})
+                have.add(name)
+                added = True
+            except Exception as e:
+                msg = str(e) if isinstance(e, (links.LinkError, files.FileError)) else f"Couldn't read {url} ({e})."
+                reply.setdefault("notes", []).append(msg)
+                self.emit({"type": "note", "text": msg})
+        if added:
+            self.emit({"type": "attached", "files": user_turn["attachments"]})
+
     def chat(self, data):
         """Answer a message. Also handles regenerate (redo the last answer) and edit (change an earlier message)."""
         chat = chats.load(data.get("chat_id")) if data.get("chat_id") else None
@@ -377,10 +405,9 @@ class Handler(BaseHTTPRequestHandler):
             user_turn["attachments"] = attached
         turns.append(user_turn)
         project = projects.get(chat.get("project_id"))
-        chat_files = (project["files"] if project else []) + [f for t in turns for f in t.get("attachments", [])]
         persona = next((p for p in settings.get()["personas"] if p["id"] == data.get("persona")), None)
         reply = {"role": "assistant", "content": "", "thinking": "", "tools": [], "mode": mode, "code": [],
-                 "found": [], "saved": []}
+                 "found": [], "saved": [], "pictures": []}
         if persona:
             reply["persona"] = persona["name"]
 
@@ -392,10 +419,14 @@ class Handler(BaseHTTPRequestHandler):
         self.start_stream()
         with lock:
             stop.clear()
-            events = brain.ask(history, text, mode, think, chat_files, persona, project, approve,
-                               bool(data.get("voice")))
+            events = None
             try:
                 self.emit({"type": "chat", "id": chat["id"], "title": chat["title"], "project_id": chat.get("project_id")})
+                if not data.get("regenerate"):
+                    self.read_links(text, user_turn, reply)
+                chat_files = (project["files"] if project else []) + [f for t in turns for f in t.get("attachments", [])]
+                events = brain.ask(history, text, mode, think, chat_files, persona, project, approve,
+                                   bool(data.get("voice")))
                 for ev in events:
                     if stop.is_set():
                         reply["stopped"] = True
@@ -413,6 +444,11 @@ class Handler(BaseHTTPRequestHandler):
                         reply["error"] = ev["text"]
                     elif kind == "found":
                         reply["found"] = ev["files"]
+                    elif kind == "picture":
+                        reply["pictures"].append({k: ev[k] for k in ("id", "prompt", "path", "shape")})
+                        reply["picture_prompt"] = ev["prompt"]
+                    elif kind == "note":
+                        reply.setdefault("notes", []).append(ev["text"])
                     elif kind == "saved":
                         reply["saved"].append({"path": ev["path"], "name": ev["name"]})
                     elif kind == "approve":
@@ -425,7 +461,8 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 reply["stopped"] = True
             finally:
-                events.close()
+                if events:
+                    events.close()
                 turns.append(reply)
                 chats.save(chat)
 

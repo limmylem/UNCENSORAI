@@ -24,6 +24,10 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 DATA_TYPES = {".csv", ".tsv", ".xlsx", ".xlsm", ".xls", ".json"}  # also kept as-is so code can open them
 
 
+SUMMARY = re.compile(r"summar|overview|tl;?dr|main points|key points|takeaways|what(?:'s| is) (?:this|it) about|gist"
+                     r"|explain (?:this|it)|in short|recap", re.I)
+
+
 class FileError(Exception):
     pass
 
@@ -40,8 +44,16 @@ def extract(name, data):
             pages = [(p.extract_text() or "").strip() for p in reader.pages]
         except Exception as e:
             raise FileError(f"Couldn't read this PDF ({e}).")
+        if sum(len(t) for t in pages) < 30 * len(pages):  # little or no text: probably scanned pages
+            import ocr
+            scanned = ocr.pdf_text(data)
+            if any(scanned):
+                n = len(pages)
+                note = "" if n <= ocr.MAX_PDF_PAGES else f"\n\n(Only the first {ocr.MAX_PDF_PAGES} of {n} pages were read.)"
+                return "\n\n".join(f"[Page {i}]\n{t}" for i, t in enumerate(scanned, 1) if t) + note, n
         if not any(pages):
-            raise FileError("This PDF has no readable text. It's probably scanned images, which I can't read yet.")
+            raise FileError("This PDF has no readable text (it's probably scanned pages). Scanned PDFs can "
+                            "only be read on a Mac.")
         return "\n\n".join(f"[Page {i}]\n{t}" for i, t in enumerate(pages, 1) if t), len(pages)
     if ext == ".docx":
         import docx
@@ -88,16 +100,22 @@ def ext_of(name):
     return ("." + name.rsplit(".", 1)[-1].lower()) if "." in name else ""
 
 
-def save(name, data):
+def save(name, data, read_text=True):
     ext = ext_of(name)
-    if ext in (".heic", ".heif"):
-        raise FileError("iPhone HEIC photos aren't supported. Open it in Preview and use File > Export as JPEG.")
+    if ext in (".heic", ".heif", ".tif", ".tiff"):  # iPhone photos: convert to JPEG
+        import ocr
+        converted = ocr.to_jpeg(data, ext)
+        if not converted:
+            raise FileError("Couldn't open this photo. Open it in Preview and use File > Export as JPEG.")
+        data, ext = converted, ".jpg"
     if ext in IMAGE_TYPES:
         if len(data) < 32:
             raise FileError("This picture looks empty or damaged.")
+        import ocr
+        text = ocr.image_text(data) if read_text and ext != ".gif" else ""  # any writing in the picture, read on the Mac
         item = {"id": uuid.uuid4().hex, "name": name, "kind": "image", "mime": IMAGE_TYPES[ext],
-                "chars": 0, "pages": None, "created": time.time()}
-        write_json(f"files/{item['id']}.json", {**item, "data": base64.b64encode(data).decode()})
+                "chars": len(text), "pages": None, "created": time.time()}
+        write_json(f"files/{item['id']}.json", {**item, "data": base64.b64encode(data).decode(), "text": text})
         return item
     text, pages = extract(name, data)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
@@ -152,7 +170,7 @@ def _chunks(text, size=1500):
 def context_for(file_items, question, budget):
     """Text of the attached files for the prompt, within `budget` characters.
     Short files go in whole; for long ones, the parts most related to the question are chosen."""
-    docs = [f for f in (load(i["id"]) for i in file_items) if f and f.get("kind") != "image"]
+    docs = [f for f in (load(i["id"]) for i in file_items) if f and (f.get("kind") != "image" or f.get("text"))]
     if not docs:
         return ""
     share = budget // len(docs)
@@ -161,6 +179,8 @@ def context_for(file_items, question, budget):
     blocks = []
     for d in docs:
         label = f"{d['name']}" + (f", {d['pages']} pages" if d.get("pages") else "")
+        if d.get("kind") == "image":
+            label += " (text read from the picture; the picture itself is also attached)"
         if len(d["text"]) <= share:
             blocks.append(f"=== File: {label} ===\n{d['text']}\n=== End of {d['name']} ===")
             continue
@@ -174,6 +194,10 @@ def context_for(file_items, question, budget):
             if idx == 0:
                 score += 3  # the start usually says what the document is
             scored.append((score, idx))
+        if SUMMARY.search(question) and not wanted_pages:  # an overview: spread evenly over the whole file
+            n_fit = max(1, int(share / (sum(len(c) for _, c in chunks) / len(chunks))) - 1)
+            step = len(chunks) / n_fit
+            scored = [(1 if any(int(i * step) == idx for i in range(n_fit)) else 0, idx) for _, idx in scored]
         chosen, used = set(), 0
         for score, idx in sorted(scored, key=lambda x: (-x[0], x[1])):
             n = len(chunks[idx][1])

@@ -48,10 +48,10 @@ while you chat, and close it to stop the AI.
   message and resend it) or **↻ Regenerate** (get a different answer).
 - The dropdown at the top switches between downloaded models.
 - **📎 Files and pictures:** click 📎 or drag files onto the window to attach PDFs, Word documents (.docx),
-  text files or pictures (PNG, JPEG, GIF, WebP), then ask about them ("summarise this", "what does page 12 say
+  text files or pictures (PNG, JPEG, HEIC, GIF, WebP), then ask about them ("summarise this", "what does page 12 say
   about costs?", "what's in this photo?"). Files stay available for the rest of that chat. Long files work too:
   it picks the parts most related to your question. Pictures use a separate picture model, which is downloaded
-  automatically the first time if your model can't see pictures itself (the default Qwen3.5 models can). Scanned PDFs and iPhone HEIC photos can't be read yet.
+  automatically the first time if your model can't see pictures itself (the default Qwen3.5 models can).
 - **📂 My files:** in Settings > My files, click **Add a folder** (for example Documents, or a work folder).
   The app reads the PDFs, Word, Excel, text and code files in it (on your Mac, with a small 300 MB search model
   downloaded once), then the AI can answer from them: use the **📂 My files** button, or just ask in Auto mode.
@@ -63,6 +63,17 @@ while you chat, and close it to stop the AI.
 - **📱 iPhone and iPad:** in Settings > Use it on your phone, choose a passcode and turn it on. Scan the QR code
   with your iPhone's camera (same Wi-Fi), sign in, then tap Share › Add to Home Screen. The AI still runs on your
   Mac, so the Mac must be awake with Local AI open. If macOS asks about incoming connections, click Allow.
+- **🎨 Pictures:** say "draw a fox in the snow", "make me a wallpaper of…" or "design a logo for…". The picture is
+  made on your Mac with the Z-Image Turbo model (run by mflux, Apple's MLX engine), shown in the chat and saved in
+  **Downloads/Local AI/Pictures**. Ask for changes ("now make it at night") or click ↻ Regenerate for another
+  version. The first picture sets things up: the picture tools (about 1.5 GB) and the picture model (about 6 GB)
+  are downloaded once, which takes a while. After that a picture takes about 30–60 seconds on an M3. Needs an
+  Apple silicon Mac (M1 or newer).
+- **📺 YouTube and web links:** paste a link in your message, e.g. "summarise this https://youtube.com/…" or "what
+  does this article say about prices? https://…". The video's captions or the page's text are attached to the chat,
+  so you can keep asking about it. Long videos work too.
+- **📷 Text in photos and scans:** pictures you attach (screenshots, receipts, letters, iPhone HEIC photos) and
+  scanned PDFs are read with your Mac's built-in text recognition, offline.
 - **☀️ Daily briefing:** in Settings, choose a time, your topics (for example "UK news, Premier League, AI")
   and your town for the weather. Every day the AI reads the latest news and writes you a short briefing in the
   **☀️ Daily briefings** project, with a Mac notification. If the Mac is asleep at that time, it's written when
@@ -117,7 +128,8 @@ It loads automatically the next time you start the AI.
 - `brain.py`: talks to the model and runs tools
 - `tools/`: the AI's abilities (web search, reading pages, saving files, searching your files)
 - `library.py`: the My files search index; `docs.py`: Word/Excel saving; `phone.py`: phone access;
-  `briefing.py`: the daily briefing
+  `briefing.py`: the daily briefing; `pictures.py`: making pictures; `links.py`: YouTube/web links;
+  `ocr.py`: text in photos and scans
 - `config.json`: settings
 
 ## Releasing an update

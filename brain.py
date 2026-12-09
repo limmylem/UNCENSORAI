@@ -5,6 +5,9 @@ import importlib
 import json
 import os
 import pkgutil
+import queue
+import re
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,6 +19,7 @@ import docs
 import files
 import library
 import memory
+import pictures
 import settings
 import tools
 
@@ -30,6 +34,16 @@ VOICE_HINT = ("This is a spoken conversation: your reply will be read aloud. Ans
 CODE_HINT = ("For calculations, statistics, dates or anything with numbers, and for analysing attached data files "
              "or making charts, use the run_python tool rather than working it out in your head.")
 
+PICTURE_SCHEMA = {
+    "type": "object",
+    "properties": {"prompt": {"type": "string"}, "shape": {"type": "string", "enum": ["square", "wide", "tall"]}},
+    "required": ["prompt", "shape"],
+}
+PICTURE_REQUEST = re.compile(
+    r"^\W*(?:(?:hey|ok|okay|please|now|can you|could you|will you|would you|i want you to|i'd like you to)[\s,]+)*"
+    r"(?:draw(?!\s+(?:up|out|on|from|in|attention|conclusions?|the line|blood|a conclusion)\b)|paint|sketch|illustrate|(?:make|create|generate|design|render|produce|give)\s+(?:me\s+)?"
+    r"(?:a|an|some|another|\d+)?\s*(?:\w+\s+)?(?:picture|image|photo|drawing|painting|illustration|logo|wallpaper"
+    r"|portrait|poster|icon|artwork|sketch|cartoon)s?)\b", re.I)
 QUERY_SCHEMA = {
     "type": "object",
     "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
@@ -147,6 +161,61 @@ class Brain:
                 if pct != last:
                     last = pct
                     yield {"type": "stage", "text": f"Downloading the picture model… {pct}% of {p.total / 1e9:.1f} GB (once)"}
+
+    # ---------- pictures ----------
+    def picture_prompt(self, text, history):
+        """Turn a request like 'draw a fox in the snow' into a detailed prompt for the image model."""
+        before = next((t.get("picture_prompt") for t in reversed(history) if t.get("picture_prompt")), None)
+        r = self.client.chat(
+            model=self.model, format=PICTURE_SCHEMA, think=False, keep_alive=KEEP_LOADED,
+            options={"num_ctx": 4096, "temperature": 0.7},
+            messages=[{"role": "system", "content": (
+                "You write prompts for an image generator. Turn the user's request into one detailed English "
+                "prompt of 40-80 words: subject, setting, style (photo, painting, anime, 3D render…), lighting, "
+                "colours and composition. Keep every detail the user gave and don't soften or censor anything. "
+                "Put words that must appear in the picture in quotes. shape: wide for landscapes, scenes and "
+                "wallpapers; tall for portraits, people standing, posters and phone wallpapers; otherwise square."
+                + (f" The previous picture's prompt was: {before}. If the user is asking for a change to it, "
+                   f"keep everything else the same." if before else ""))},
+                {"role": "user", "content": text}])
+        data = json.loads(r.message.content)
+        return data["prompt"].strip() or text, data.get("shape", "square")
+
+    def make_picture(self, prompt, shape):
+        """Make the picture (unloading the chat model first so both fit in memory). Yields events, then returns
+        a result dict for the chat history."""
+        if not pictures.supported():
+            yield {"type": "error", "text": "Making pictures needs a Mac with Apple silicon (M1 or newer)."}
+            return None
+        yield {"type": "tool", "name": "make_picture", "args": {"prompt": prompt}}
+        try:
+            self.client.generate(model=self.model, prompt="", keep_alive=0)  # free the memory
+        except Exception:
+            pass
+        out = files.DIR / f"picture-{uuid.uuid4().hex[:8]}.png"
+        files.DIR.mkdir(parents=True, exist_ok=True)
+        q, result = queue.Queue(), {}
+
+        def work():
+            try:
+                result["seed"] = pictures.make(prompt, shape, out, lambda t: q.put(t))
+            except Exception as e:
+                result["error"] = str(e)
+            q.put(None)
+        threading.Thread(target=work, daemon=True).start()
+        while (msg := q.get()) is not None:
+            yield {"type": "stage", "text": msg}
+        if "error" in result:
+            yield {"type": "error", "text": result["error"]}
+            return None
+        data = out.read_bytes()
+        out.unlink(missing_ok=True)
+        name = (re.sub(r"[^\w\- ]+", "", prompt)[:50].strip() or "Picture") + ".png"
+        item = files.save(name, data, read_text=False)
+        saved = docs.save_bytes(f"Pictures/{name}", data)
+        pic = {"id": item["id"], "prompt": prompt, "path": str(saved), "shape": shape}
+        yield {"type": "picture", **pic}
+        return pic
 
     # ---------- My files ----------
     def ensure_embedder(self):
@@ -334,6 +403,17 @@ class Brain:
         if fact and memory.add(fact):
             yield {"type": "tool", "name": "remember", "args": {"fact": fact}}
             tool_list = [t for t in tool_list if t["function"]["name"] != "remember"]
+        if mode != "files" and not images and PICTURE_REQUEST.search(text):
+            try:
+                yield {"type": "stage", "text": "Planning the picture…"}
+                prompt, shape = self.picture_prompt(text, history)
+            except Exception:
+                prompt, shape = text, "square"
+            pic = yield from self.make_picture(prompt, shape)
+            if pic:
+                yield {"type": "token", "text": "🎨 Here's your picture. Ask me for changes, or click ↻ Regenerate for another version."}
+            yield {"type": "done"}
+            return
         try:
             if mode == "files":
                 yield {"type": "tool", "name": "search_my_files", "args": {"query": text}}
@@ -419,6 +499,12 @@ class Brain:
                             result = self.files_prompt(args.get("query", text), hits)
                         except Exception as e:
                             result = f"Error searching files: {e}"
+                        messages.append({"role": "tool", "content": result, "tool_name": name})
+                        continue
+                    if name == "make_picture":
+                        pic = yield from self.make_picture(args.get("prompt") or text, args.get("shape", "square"))
+                        result = ("The picture was made and is shown to the user above your reply. Reply in one "
+                                  "short sentence; don't describe it at length." if pic else "Making the picture failed.")
                         messages.append({"role": "tool", "content": result, "tool_name": name})
                         continue
                     if name == "save_file":

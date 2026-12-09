@@ -220,6 +220,11 @@
   .found a, .savedcard a { color: var(--accent); cursor: pointer; text-decoration: none; }
   .found a:hover, .savedcard a:hover { text-decoration: underline; }
   .found a { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+  .genpic { margin: 0 0 10px; }
+  .genpic img { display: block; max-width: 100%; max-height: 520px; border-radius: 10px; cursor: zoom-in;
+                border: 1px solid var(--line); }
+  .genpic .links { display: flex; gap: 12px; font-size: 12px; margin-top: 4px; }
+  .genpic .links a { color: var(--accent); cursor: pointer; }
   .savedcard { display: flex; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 10px;
                padding: 8px 12px; margin: 0 0 10px; font-size: 14px; background: var(--panel); flex-wrap: wrap; }
   .savedcard b { flex: 1; min-width: 140px; }
@@ -437,6 +442,8 @@ const EMPTY = `<div id="empty"><h2>What do you want to know?</h2><div>Runs priva
   <ul><li><b>🌐 Web</b>: searches the internet for every message</li>
   <li><b>📚 Research</b>: several searches, reads many pages, writes a detailed report</li>
   <li><b>📂 My files</b>: answers from your own documents</li>
+  <li><b>🎨 Pictures</b>: "draw a fox in the snow"</li>
+  <li><b>📺 Links</b>: paste a YouTube or web link and ask about it</li>
   <li><b>🧠 Deep think</b>: reasons step by step first. Slower, smarter</li></ul>
   <div style="margin-top:14px;font-size:13px">Try: "make me a Word document about…" or "put this in a spreadsheet"</div></div>`;
 
@@ -663,6 +670,16 @@ function aiView(turn, isLast) {
     b.appendChild(f);
   }
   for (const x of turn.saved || []) b.appendChild(savedCard(x));
+  for (const pic of turn.pictures || []) {
+    const box = document.createElement("div"); box.className = "genpic";
+    const img = document.createElement("img"); img.src = "/api/file/" + pic.id; img.alt = pic.prompt; img.title = pic.prompt;
+    img.onclick = () => { $("lightbox").querySelector("img").src = img.src; $("lightbox").classList.add("open"); };
+    const links = document.createElement("div"); links.className = "links";
+    const link = (label, fn) => { const a = document.createElement("a"); a.textContent = label; a.onclick = fn; links.appendChild(a); };
+    if (remote()) link("Download", () => downloadPath(pic.path)); else { link("Open", () => openFile(pic.path)); link("Show in Finder", () => openFile(pic.path, true)); }
+    box.append(img, links); b.appendChild(box);
+  }
+  for (const n of turn.notes || []) { const p = document.createElement("p"); p.className = "note"; p.textContent = "⚠️ " + n; b.appendChild(p); }
   const searches = (turn.tools || []).filter(t => t.name === "web_search").length;
   const reads = (turn.tools || []).filter(t => t.name === "fetch_page").length;
   if (webTools.length) {
@@ -854,10 +871,13 @@ async function askAI(extra, shownFiles) {
         turn.tools.push({name: ev.name, args: ev.args});
         if (ev.name === "remember") { draw(true); continue; }
         if (mode === "auto") turn.content = "";
-        turn.stage = ev.name === "fetch_page" ? "Reading pages…" : ev.name === "search_my_files" ? "Searching your files…" : "Searching…";
+        turn.stage = ev.name === "fetch_page" ? "Reading pages…" : ev.name === "search_my_files" ? "Searching your files…" : ev.name === "make_picture" ? "Making the picture…" : "Searching…";
       }
       else if (ev.type === "error") turn.error = ev.text;
       else if (ev.type === "found") turn.found = ev.files;
+      else if (ev.type === "picture") (turn.pictures = turn.pictures || []).push(ev);
+      else if (ev.type === "note") (turn.notes = turn.notes || []).push(ev.text);
+      else if (ev.type === "attached") { const u = turns[turns.length - 2]; if (u && u.role === "user") { u.attachments = ev.files; render(); } }
       else if (ev.type === "saved") (turn.saved = turn.saved || []).push(ev);
       else if (ev.type === "approve") { turn.code.push({id: ev.id, code: ev.code, waiting: true}); turn.stage = "Waiting for you to run or skip the code…"; }
       else if (ev.type === "code_result") {
@@ -989,7 +1009,7 @@ let pending = [];  // {name, id?, pages?, chars?, error?}
 function sizeLabel(f) { return f.pages ? `${f.pages} page${f.pages === 1 ? "" : "s"}` : f.chars ? `${Math.max(1, Math.round(f.chars / 1000))}k chars` : ""; }
 function chipEl(f, onRemove) {
   const c = document.createElement("div"); c.className = "chip" + (f.error ? " err" : "");
-  c.innerHTML = (f.kind === "image" && f.id ? `<img src="/api/file/${f.id}" alt="">` : "📄 ") + "<span></span><small></small>";
+  c.innerHTML = (f.kind === "image" && f.id ? `<img src="/api/file/${f.id}" alt="">` : /^(📺|🔗)/u.test(f.name || "") ? "" : "📄 ") + "<span></span><small></small>";
   c.title = f.error || f.name;
   c.querySelector("span").textContent = f.name;
   c.querySelector("small").textContent = f.error ? "can't read" : !f.id ? "reading…" : f.kind === "image" ? "picture" : sizeLabel(f);
