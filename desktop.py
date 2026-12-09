@@ -1,6 +1,7 @@
 """Opens Local AI in its own app window (used by the Mac app). Falls back to the browser.
-On the Mac: Option+Space brings the window to the front from any app (and hides it again), and a Local AI
-icon in the menu bar offers Show, New chat, Daily briefing and Quit."""
+On the Mac: Option+Space brings the window to the front from any app (and hides it again), Option+Shift+Space
+opens the writing helper on the text selected in any app, and a Local AI icon in the menu bar offers Show,
+New chat, Fix my writing, Daily briefing and Quit."""
 import socket
 import sys
 import threading
@@ -9,6 +10,7 @@ import app
 import settings
 
 _keep = []  # menu-bar objects must stay alive, or the icon disappears
+_writer = {}  # the writing helper window, once opened
 
 
 def free_port():
@@ -50,24 +52,66 @@ def setup_mac(window):
         else:
             show()
 
+    def fix_writing():  # runs on the main thread
+        def go():
+            import writer
+            try:
+                writer.grab()
+            except Exception as e:
+                print("writer grab:", e)
+            open_writer(window)
+        threading.Thread(target=go, daemon=True).start()
+
     def register():
         st = settings.get()
         if st.get("quick_key", True):
             try:
                 import hotkey
                 print("Option+Space shortcut:", "on" if hotkey.register(toggle) else "couldn't register (another app may use it)")
+                if st.get("writer_key", True):
+                    ok = hotkey.register(fix_writing, hotkey.KEY_SPACE, hotkey.OPTION | hotkey.SHIFT)
+                    print("Option+Shift+Space writing helper:", "on" if ok else "couldn't register")
             except Exception as e:
                 print("shortcut unavailable:", e)
         if st.get("menu_bar", True):
             try:
-                menu_bar(window, show)
+                menu_bar(window, show, fix_writing)
             except Exception as e:
                 print("menu bar icon unavailable:", e)
 
     AppHelper.callAfter(register)
 
 
-def menu_bar(window, show):
+def open_writer(main_window):
+    """Show the small writing helper window (made the first time)."""
+    import webview
+    from AppKit import NSApplication
+    from PyObjCTools import AppHelper
+    w = _writer.get("window")
+    if w is None:
+        url = main_window.get_current_url() or ""
+        base = url.split("#")[0].split("?")[0].rstrip("/")
+        w = webview.create_window("Fix my writing", base + "/?writer=1", width=560, height=560, on_top=True,
+                                  min_size=(420, 380))
+        _writer["window"] = w
+
+        def hide():
+            try:
+                w.hide()
+            except Exception as e:
+                print("writer hide:", e)
+        app.writer_done_hook = hide
+        w.events.closing += lambda: _writer.pop("window", None)
+    else:
+        try:
+            w.show()
+            w.evaluate_js("window.loadWriter && loadWriter()")
+        except Exception as e:
+            print("writer show:", e)
+    AppHelper.callAfter(lambda: NSApplication.sharedApplication().activateIgnoringOtherApps_(True))
+
+
+def menu_bar(window, show, fix_writing):
     from AppKit import NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength
     from Foundation import NSObject
 
@@ -77,6 +121,9 @@ def menu_bar(window, show):
 
         def newChat_(self, sender):
             show("window.newChat && newChat(); window.focusInput && focusInput()")
+
+        def writing_(self, sender):
+            fix_writing()
 
         def briefing_(self, sender):
             app.run_briefing_now()
@@ -98,6 +145,7 @@ def menu_bar(window, show):
     item.button().setToolTip_("Local AI")
     menu = NSMenu.alloc().init()
     for title, action, key in (("Show Local AI", "show:", ""), ("New chat", "newChat:", ""),
+                               ("Fix my writing (⌥⇧Space)", "writing:", ""),
                                ("Daily briefing now", "briefing:", ""), (None, None, None),
                                ("Quit Local AI", "quit:", "q")):
         if title is None:

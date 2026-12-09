@@ -81,6 +81,16 @@ while you chat, and close it to stop the AI.
 - **💾 Backup:** Settings > Backup saves your chats, files, memory and settings in one file in iCloud Drive (or
   Downloads if iCloud Drive is off), automatically every week. **Restore from a backup…** brings them back, e.g.
   on a new Mac.
+- **🤖 Do it for me:** pick this mode and give it a whole job, e.g. "compare the 5 best electric cars under £30k
+  and make me a spreadsheet". It writes a plan, then searches, reads pages, calculates (asking before it runs code)
+  and saves files by itself, showing each step. Takes a few minutes.
+- **✍️ Fix my writing anywhere (Mac):** select text in any app (Mail, Notes, a website) and press
+  **Option+Shift+Space**. A small window offers Fix spelling & grammar, Improve, Formal, Friendly, Shorter, Longer
+  or Translate; then **Replace** puts the new text back. To grab and paste automatically, allow Local AI in System
+  Settings > Privacy & Security > Accessibility; without that, copy the text first (Cmd+C) and paste the result
+  (Cmd+V). Also in the menu-bar icon.
+- **⚡ Speed:** recent Ollama versions run models much faster on Apple silicon (Apple's MLX engine). If yours is
+  older, the app suggests updating it from ollama.com.
 - **☀️ Daily briefing:** in Settings, choose a time, your topics (for example "UK news, Premier League, AI")
   and your town for the weather. Every day the AI reads the latest news and writes you a short briefing in the
   **☀️ Daily briefings** project, with a Mac notification. If the Mac is asleep at that time, it's written when
@@ -138,7 +148,7 @@ It loads automatically the next time you start the AI.
 - `tools/`: the AI's abilities (web search, reading pages, saving files, searching your files)
 - `library.py`: the My files search index; `docs.py`: Word/Excel saving; `phone.py`: phone access;
   `briefing.py`: the daily briefing; `pictures.py`: making pictures; `links.py`: YouTube/web links;
-  `ocr.py`: text in photos and scans; `macapps.py`: Reminders and Calendar; `backup.py`: backups
+  `ocr.py`: text in photos and scans; `macapps.py`: Reminders and Calendar; `backup.py`: backups; `writer.py`: the writing helper
 - `config.json`: settings
 
 ## Releasing an update

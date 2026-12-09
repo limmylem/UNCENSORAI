@@ -35,8 +35,9 @@ PAGE = (HERE / "ui" / "index.html").read_bytes()
 VERSION = (HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() else "dev"
 pick_folder_hook = None        # set by the Mac app: shows a "choose folder" window, returns a path or None
 pick_file_hook = None          # same, for choosing a backup .zip
+writer_done_hook = None        # set by the Mac app: hides the writing helper window
 # things a phone may not do: they act on the Mac itself (microphone, speakers, Finder, downloads, models, phone settings)
-MAC_ONLY = ("/api/phone", "/api/voice/", "/api/speak", "/api/pick_folder", "/api/open", "/api/library/add", "/api/backup",
+MAC_ONLY = ("/api/writer", "/api/phone", "/api/voice/", "/api/speak", "/api/pick_folder", "/api/open", "/api/library/add", "/api/backup",
             "/api/library/remove", "/api/model/delete", "/api/pull", "/api/export")
 
 
@@ -136,13 +137,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             self.send_json({"error": "Not allowed here."}, 403)
             return
-        if self.path == "/":
+        if self.path.split("?")[0] == "/":
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             self.wfile.write(PAGE)
         elif self.path == "/api/status":
-            self.send_json({**brain.status(), "version": VERSION, "remote": self.remote,
+            self.send_json({**brain.status(), "version": VERSION, "remote": self.remote, "ollama_old": ollama_old(),
                             "voice": "unsupported" if self.remote else voice.availability()})
         elif self.path == "/api/models":
             self.send_json({"current": brain.model, "installed": brain.installed_models(),
@@ -171,6 +172,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(library.folders())
         elif self.path == "/api/backup":
             self.send_json({"last": backup.last(), "where": backup.where()})
+        elif self.path == "/api/writer":
+            import writer
+            self.send_json({"text": writer.state.get("text", ""), "grabbed": writer.state.get("grabbed", False),
+                            "auto": writer.trusted()})
         elif self.path == "/api/briefing":
             self.send_json(briefing.latest())
         elif self.path.startswith("/api/download?"):
@@ -271,6 +276,31 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": str(e)}, 400)
         elif self.path == "/api/briefing/run":
             run_briefing_now()
+            self.send_json({"ok": True})
+        elif self.path == "/api/writer/rewrite":
+            self.start_stream()
+            with lock:
+                try:
+                    for piece in brain.rewrite(str(data.get("text", ""))[:20000], data.get("action", "fix"),
+                                               str(data.get("lang", "English"))[:40]):
+                        self.emit({"token": piece})
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as e:
+                    self.emit({"error": str(e)})
+        elif self.path == "/api/writer/replace":
+            import writer
+            text = str(data.get("text", ""))
+            if writer_done_hook and writer.state.get("auto"):
+                writer_done_hook()
+            pasted = False
+            try:
+                pasted = writer.replace(text)
+            except Exception as e:
+                print("writer paste:", e)
+            self.send_json({"pasted": pasted})
+        elif self.path == "/api/writer/permission":
+            subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
             self.send_json({"ok": True})
         elif self.path == "/api/backup/create":
             try:
@@ -473,7 +503,7 @@ class Handler(BaseHTTPRequestHandler):
                         reply["thinking"] += ev["text"]
                     elif kind == "tool":
                         reply["tools"].append({"name": ev["name"], "args": ev["args"]})
-                        if mode == "auto":
+                        if mode in ("auto", "agent"):
                             reply["content"] = ""
                     elif kind == "error":
                         reply["error"] = ev["text"]
@@ -482,6 +512,8 @@ class Handler(BaseHTTPRequestHandler):
                     elif kind == "picture":
                         reply["pictures"].append({k: ev[k] for k in ("id", "prompt", "path", "shape")})
                         reply["picture_prompt"] = ev["prompt"]
+                    elif kind == "step":
+                        reply.setdefault("steps", []).append(ev["text"])
                     elif kind == "summary":
                         chat["summary"] = {"upto": ev["upto"], "text": ev["text"]}
                         continue
@@ -625,6 +657,22 @@ def stop_phone():
     if phone_server:
         server, phone_server = phone_server, None
         threading.Thread(target=lambda: (server.shutdown(), server.server_close()), daemon=True).start()
+
+
+_ollama = {}
+
+
+def ollama_old():
+    """True if Ollama is older than 0.30, the version that runs models much faster on Apple silicon (MLX)."""
+    if "old" not in _ollama:
+        try:
+            import requests
+            v = requests.get(CONFIG["ollama_host"].rstrip("/") + "/api/version", timeout=3).json()["version"]
+            nums = [int(x) for x in re.findall(r"\d+", v)[:3]]
+            _ollama["old"] = nums < [0, 30, 0]
+        except Exception:
+            return False
+    return _ollama["old"]
 
 
 def learn_later(text):

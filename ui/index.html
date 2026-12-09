@@ -220,6 +220,17 @@
   .found a, .savedcard a { color: var(--accent); cursor: pointer; text-decoration: none; }
   .found a:hover, .savedcard a:hover { text-decoration: underline; }
   .found a { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+  .steps { font-size: 12px; color: var(--muted); margin: 0 0 8px; padding-left: 18px; }
+  .steps li { margin: 2px 0; }
+  body.writer #side, body.writer #main, body.writer #settings { display: none !important; }
+  #writer { display: none; flex-direction: column; gap: 10px; padding: 16px; width: 100%; height: 100%; }
+  body.writer #writer { display: flex; }
+  #writer textarea { flex: 1; min-height: 90px; font-size: 14px; }
+  #writer .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  #writer .pbtn.on { background: var(--green); color: #0b1f12; border-color: var(--green); }
+  #writer .help { color: var(--muted); font-size: 12px; margin: 0; }
+  #writer a { color: var(--accent); }
+  #writer select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
   .genpic { margin: 0 0 10px; }
   .genpic img { display: block; max-width: 100%; max-height: 520px; border-radius: 10px; cursor: zoom-in;
                 border: 1px solid var(--line); }
@@ -314,6 +325,7 @@
         <button data-mode="web" title="Quick web search for every message">🌐 Web</button>
         <button data-mode="research" title="Several searches, reads many pages, writes a detailed report">📚 Research</button>
         <button data-mode="files" title="Answer from the folders you added in Settings > My files">📂 My files</button>
+        <button data-mode="agent" title="Give it a bigger job: it plans, searches, reads, calculates and makes files by itself">🤖 Do it for me</button>
       </div>
       <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
       <button id="talk" class="maconly" title="Hands-free voice chat: talk, and hear the answer">🎙️ Talk</button>
@@ -347,6 +359,23 @@
   <div class="foot"><button class="pbtn danger" id="projdelete" style="margin-right:auto">Delete project</button>
     <button class="pbtn" id="projcancel">Cancel</button><button class="pbtn primary" id="projsave">Save</button></div>
 </div></div>
+<div id="writer">
+  <p class="help" id="w_hint">The text you selected (or copied):</p>
+  <textarea id="w_in" placeholder="Select text in any app and press Option+Shift+Space, or paste it here"></textarea>
+  <div class="row" id="w_actions">
+    <button class="pbtn" data-a="fix">✔️ Fix spelling &amp; grammar</button><button class="pbtn" data-a="improve">✨ Improve</button>
+    <button class="pbtn" data-a="formal">👔 Formal</button><button class="pbtn" data-a="friendly">😊 Friendly</button>
+    <button class="pbtn" data-a="shorter">✂️ Shorter</button><button class="pbtn" data-a="longer">➕ Longer</button>
+    <button class="pbtn" data-a="translate">🌍 Translate to</button>
+    <select id="w_lang"><option>English</option><option>Spanish</option><option>French</option><option>German</option><option>Italian</option>
+      <option>Portuguese</option><option>Polish</option><option>Arabic</option><option>Chinese</option><option>Japanese</option><option>Hindi</option><option>Urdu</option></select>
+  </div>
+  <textarea id="w_out" placeholder="The new version appears here" readonly></textarea>
+  <div class="row"><button class="pbtn primary" id="w_replace">Replace</button><button class="pbtn" id="w_copy">Copy</button>
+    <span class="help" id="w_status"></span></div>
+  <p class="help" id="w_perm" style="display:none">To grab selected text and paste the result back automatically, allow Local AI in
+    <a href="#" id="w_permlink">Privacy &amp; Security › Accessibility</a>. Until then: copy the text first (Cmd+C), and paste the result yourself (Cmd+V).</p>
+</div>
 <div id="lightbox"><img alt=""></div>
 <div id="drop">Drop files to attach them</div>
 <div id="settings"><div class="panel">
@@ -365,7 +394,7 @@
 
   <h3>Start new chats in</h3>
   <div class="row choice" id="defmode">
-    <button class="pbtn" data-v="auto">Auto</button><button class="pbtn" data-v="web">🌐 Web</button><button class="pbtn" data-v="research">📚 Research</button><button class="pbtn" data-v="files">📂 My files</button>
+    <button class="pbtn" data-v="auto">Auto</button><button class="pbtn" data-v="web">🌐 Web</button><button class="pbtn" data-v="research">📚 Research</button><button class="pbtn" data-v="files">📂 My files</button><button class="pbtn" data-v="agent">🤖 Do it for me</button>
   </div>
 
   <h3>Theme</h3>
@@ -409,6 +438,7 @@
 
   <h3 class="maconly">Quick access</h3>
   <label class="switch maconly"><input type="checkbox" id="quickkey"> Option+Space brings Local AI to the front from any app (press again to hide)</label>
+  <label class="switch maconly" style="margin-top:8px"><input type="checkbox" id="writerkey"> Option+Shift+Space: fix, rewrite or translate the text selected in any app</label>
   <label class="switch maconly" style="margin-top:8px"><input type="checkbox" id="menubar"> Show a ✨ Local AI icon in the menu bar (Show, New chat, Briefing, Quit)</label>
   <p class="help maconly" style="margin-top:6px">Works while Local AI is open. Changes take effect the next time you open the app.</p>
 
@@ -452,6 +482,7 @@ const EMPTY = `<div id="empty"><h2>What do you want to know?</h2><div>Runs priva
   <ul><li><b>🌐 Web</b>: searches the internet for every message</li>
   <li><b>📚 Research</b>: several searches, reads many pages, writes a detailed report</li>
   <li><b>📂 My files</b>: answers from your own documents</li>
+  <li><b>🤖 Do it for me</b>: bigger jobs, done step by step</li>
   <li><b>🎨 Pictures</b>: "draw a fox in the snow"</li>
   <li><b>📺 Links</b>: paste a YouTube or web link and ask about it</li>
   <li><b>🧠 Deep think</b>: reasons step by step first. Slower, smarter</li></ul>
@@ -565,7 +596,8 @@ let mode = localStorage.getItem("mode") || "auto";
 let think = localStorage.getItem("think") === "1";
 const HINTS = { auto: "The AI decides when to search", web: "Searches the web for every message",
                 research: "Detailed report from many web pages (takes a minute or two)",
-                files: "Answers from your own documents (add folders in Settings)" };
+                files: "Answers from your own documents (add folders in Settings)",
+                agent: "Give it a whole job, e.g. 'compare the 5 best… and make me a spreadsheet' (takes a few minutes)" };
 function showControls() {
   document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   $("think").classList.toggle("on", think);
@@ -680,6 +712,11 @@ function aiView(turn, isLast) {
     b.appendChild(f);
   }
   for (const x of turn.saved || []) b.appendChild(savedCard(x));
+  if ((turn.steps || []).length) {
+    const ol = document.createElement("ol"); ol.className = "steps";
+    for (const st of turn.steps) { const li = document.createElement("li"); li.textContent = st; ol.appendChild(li); }
+    b.appendChild(ol);
+  }
   for (const a of turn.added || []) {
     const c = document.createElement("div"); c.className = "savedcard";
     c.innerHTML = `<span>${a.kind === "event" ? "📅" : "☑️"}</span><b></b><small style="color:var(--muted)"></small>`;
@@ -887,14 +924,15 @@ async function askAI(extra, shownFiles) {
       else if (ev.type === "tool") {
         turn.tools.push({name: ev.name, args: ev.args});
         if (ev.name === "remember") { draw(true); continue; }
-        if (mode === "auto") turn.content = "";
-        turn.stage = ev.name === "fetch_page" ? "Reading pages…" : ev.name === "search_my_files" ? "Searching your files…" : ev.name === "make_picture" ? "Making the picture…" : "Searching…";
+        if (mode === "auto" || mode === "agent") turn.content = "";
+        turn.stage = ev.name === "fetch_page" ? "Reading pages…" : ev.name === "search_my_files" ? "Searching your files…" : ev.name === "make_picture" ? "Making the picture…" : ev.name === "save_file" ? "Saving the file…" : ev.name.startsWith("add_") ? "Adding it…" : "Searching…";
       }
       else if (ev.type === "error") turn.error = ev.text;
       else if (ev.type === "found") turn.found = ev.files;
       else if (ev.type === "picture") (turn.pictures = turn.pictures || []).push(ev);
       else if (ev.type === "note") (turn.notes = turn.notes || []).push(ev.text);
       else if (ev.type === "added") (turn.added = turn.added || []).push(ev);
+      else if (ev.type === "step") (turn.steps = turn.steps || []).push(ev.text);
       else if (ev.type === "attached") { const u = turns[turns.length - 2]; if (u && u.role === "user") { u.attachments = ev.files; render(); } }
       else if (ev.type === "saved") (turn.saved = turn.saved || []).push(ev);
       else if (ev.type === "approve") { turn.code.push({id: ev.id, code: ev.code, waiting: true}); turn.stage = "Waiting for you to run or skip the code…"; }
@@ -944,7 +982,14 @@ async function checkStatus() {
     document.body.classList.toggle("remote", !!s.remote);
     document.body.classList.toggle("voice", voiceState !== "unsupported");
     loadModels();
-    if (s.ok) { banner.style.display = "none"; return; }
+    if (s.ok) {
+      banner.style.display = "none";
+      if (s.ollama_old && !s.remote && !localStorage.getItem("ollamaTip")) {
+        localStorage.setItem("ollamaTip", "1");
+        briefingNotice("⚡ Tip: update Ollama (download it again from ollama.com) for much faster answers on your Mac.");
+      }
+      return;
+    }
     banner.textContent = s.problem; banner.style.display = "block";
     if (s.remote && s.code === "no_model") banner.textContent = "The AI model isn't downloaded yet. Open Local AI on your Mac first.";
     else if (s.code === "no_model" && !downloading) downloadModel(s.problem);
@@ -1099,7 +1144,7 @@ async function openSettings() {
   $("usemem").checked = prefs.use_memory;
   $("allowcode").checked = prefs.allow_code;
   $("quickkey").checked = prefs.quick_key !== false;
-  $("menubar").checked = prefs.menu_bar !== false;
+  $("menubar").checked = prefs.menu_bar !== false; $("writerkey").checked = prefs.writer_key !== false;
   $("automem").checked = prefs.auto_memory !== false; $("autobackup").checked = prefs.auto_backup !== false;
   if (!remote()) drawBackup();
   const br = prefs.briefing || {};
@@ -1163,7 +1208,7 @@ async function checkBriefing() {
     }
   } catch {}
 }
-setInterval(checkBriefing, 20000);
+if (!new URLSearchParams(location.search).has("writer")) setInterval(checkBriefing, 20000);
 
 // ---------- My files folders ----------
 let folderPoll = null;
@@ -1263,7 +1308,7 @@ $("saveset").onclick = async () => {
   prefs = {...prefs, ...await (await fetch("/api/settings", {method: "POST", body: JSON.stringify({
     answer_length: chosen("lengths"), default_mode: chosen("defmode"), temperature: +$("temp").value,
     system_prompt: p === prefs.default_system_prompt ? "" : p, use_memory: $("usemem").checked,
-    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, menu_bar: $("menubar").checked, auto_memory: $("automem").checked, auto_backup: $("autobackup").checked, briefing: briefingForm(), theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
+    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, menu_bar: $("menubar").checked, writer_key: $("writerkey").checked, auto_memory: $("automem").checked, auto_backup: $("autobackup").checked, briefing: briefingForm(), theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
   fillPersonas(); applyTheme(prefs.theme);
   $("settings").classList.remove("open");
 };
@@ -1454,7 +1499,38 @@ $("projdelete").onclick = async () => {
   $("projmodal").style.display = "none"; currentProject = null; currentId = null; turns = []; render(); loadSidebar();
 };
 
-render(); loadSidebar(); checkStatus(); checkBriefing(); loadPrefs().then(() => { fillPersonas(); applyTheme(prefs.theme || "dark"); });
+// ---------- writing helper window (?writer=1) ----------
+const writerMode = new URLSearchParams(location.search).has("writer");
+let writerAuto = false, writerBusy = false;
+window.loadWriter = async () => {
+  const w = await (await fetch("/api/writer")).json();
+  $("w_in").value = w.text; $("w_out").value = ""; $("w_status").textContent = ""; writerAuto = w.auto;
+  $("w_perm").style.display = w.auto ? "none" : "";
+  $("w_hint").textContent = w.grabbed ? "The text you selected:" : "The text you copied (or paste some here):";
+  $("w_replace").textContent = w.auto ? "Replace" : "Copy result"; $("w_copy").style.display = w.auto ? "" : "none";
+  document.querySelectorAll("#w_actions .pbtn").forEach(b => b.classList.remove("on"));
+};
+document.querySelectorAll("#w_actions .pbtn").forEach(b => b.onclick = async () => {
+  if (writerBusy || !$("w_in").value.trim()) return;
+  writerBusy = true; document.querySelectorAll("#w_actions .pbtn").forEach(x => x.classList.toggle("on", x === b));
+  $("w_out").value = ""; $("w_status").textContent = "Writing…";
+  try {
+    const res = await fetch("/api/writer/rewrite", {method: "POST", body: JSON.stringify({text: $("w_in").value, action: b.dataset.a, lang: $("w_lang").value})});
+    for await (const ev of ndjson(res)) { if (ev.error) throw new Error(ev.error); $("w_out").value += ev.token; }
+    $("w_status").textContent = "";
+  } catch (e) { $("w_status").textContent = "Problem: " + e.message; }
+  writerBusy = false;
+});
+$("w_replace").onclick = async () => {
+  const text = $("w_out").value.trim(); if (!text) return;
+  const r = await (await fetch("/api/writer/replace", {method: "POST", body: JSON.stringify({text})})).json();
+  $("w_status").textContent = r.pasted ? "" : "Copied. Press Cmd+V where you want it.";
+};
+$("w_copy").onclick = () => { const t = $("w_out").value; if (t) { navigator.clipboard?.writeText(t); $("w_status").textContent = "Copied."; } };
+$("w_permlink").onclick = e => { e.preventDefault(); fetch("/api/writer/permission", {method: "POST"}); };
+if (writerMode) { document.body.classList.add("writer"); loadWriter(); }
+
+if (!writerMode) { render(); loadSidebar(); checkStatus(); checkBriefing(); } loadPrefs().then(() => { fillPersonas(); applyTheme(prefs.theme || "dark"); });
 </script>
 </body>
 </html>

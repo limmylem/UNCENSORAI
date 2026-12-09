@@ -32,9 +32,17 @@ SEARCH_HINT = ("When a question needs current or factual information you are uns
                "tool, then fetch_page to read the most relevant results, and cite the URLs you used.")
 VOICE_HINT = ("This is a spoken conversation: your reply will be read aloud. Answer in a few natural spoken "
               "sentences, like talking to a friend. No markdown, lists, tables, links or emoji.")
+AGENT_HINT = ("You are in do-it-for-me mode: the user has given you a bigger job to complete on your own. First "
+              "write a short numbered plan (2-6 steps). Then carry it out step by step with your tools: search the "
+              "web several times from different angles, read the most useful pages, use run_python for any "
+              "calculations or comparisons, and save_file when the user wants a document or spreadsheet (or when the "
+              "result is a table or report worth keeping). Before each tool call, say in one short line which step "
+              "you're on. Don't stop to ask questions: make sensible assumptions and state them. Finish with a "
+              "clear final answer: the result, key numbers, any files you saved, and the sources you used.")
 CODE_HINT = ("For calculations, statistics, dates or anything with numbers, and for analysing attached data files "
              "or making charts, use the run_python tool rather than working it out in your head.")
 
+AGENT_ROUNDS = 20
 FACTS_SCHEMA = {"type": "object", "properties": {"facts": {"type": "array", "items": {"type": "string"}}},
                 "required": ["facts"]}
 PERSONAL = re.compile(r"\b(i|i'm|im|i've|i'd|i'll|my|mine|we|we're|our|me)\b", re.I)
@@ -100,7 +108,7 @@ class Brain:
         # can this model look at pictures itself? (Qwen3.5 can; older models use the separate picture model)
         self.vision = bool(entry.get("vision")) if entry else ("qwen3.5" in name or "-vl" in name)
 
-    def system_message(self, st, persona=None, project=None, code=False, voice=False, summary=None):
+    def system_message(self, st, persona=None, project=None, code=False, voice=False, summary=None, agent=False):
         """Instructions for the model: personality (or persona) + answer length + project + memory + date."""
         if persona:
             parts = [settings.BASE_RULES, persona["prompt"], SEARCH_HINT]
@@ -109,6 +117,8 @@ class Brain:
         parts.append(VOICE_HINT if voice else settings.LENGTHS[st["answer_length"]])
         if code:
             parts.append(CODE_HINT)
+        if agent:
+            parts.append(AGENT_HINT)
         if project:
             p = f"This chat is part of the user's project \"{project['name']}\"."
             if project.get("instructions"):
@@ -168,6 +178,28 @@ class Brain:
                 if pct != last:
                     last = pct
                     yield {"type": "stage", "text": f"Downloading the picture model… {pct}% of {p.total / 1e9:.1f} GB (once)"}
+
+    @staticmethod
+    def shrink_tool_results(messages, context_length):
+        """In long do-it-for-me jobs, shorten the oldest tool results so everything still fits in memory."""
+        limit = context_length * 3 * 0.7
+        tool_msgs = [m for m in messages if m["role"] == "tool"]
+        for m in tool_msgs[:-2]:  # always keep the latest two in full
+            if sum(len(x.get("content") or "") for x in messages) <= limit:
+                break
+            if len(m["content"]) > 700:
+                m["content"] = m["content"][:600] + " …(shortened: you read this earlier)"
+
+    def rewrite(self, text, action, lang):
+        """Stream a rewritten version of the user's text (for 'Fix my writing')."""
+        import writer
+        stream = self.client.chat(model=self.model, stream=True, think=False, keep_alive=KEEP_LOADED,
+                                  options={"num_ctx": self.context_length, "temperature": 0.3},
+                                  messages=[{"role": "system", "content": writer.prompt(action, lang)},
+                                            {"role": "user", "content": text}])
+        for chunk in stream:
+            if chunk.message.content:
+                yield chunk.message.content
 
     # ---------- long chats and learning ----------
     def fit_history(self, history, summary, context_length):
@@ -516,8 +548,9 @@ class Brain:
                            f"you're drawing on when it helps.\n\n{block}\n\n---\n{content}")
 
         recent, summary_text = yield from self.fit_history(history, summary, context_length)
+        agent = mode == "agent" and use_tools and not images
         messages = [self.system_message(st, persona, project, allow_code and use_tools and not images, voice,
-                                        summary_text)]
+                                        summary_text, agent)]
         messages += [{"role": t["role"], "content": t["content"]} for t in recent if t.get("content")]
         if images:
             content = (f"(The user has shared {len(images)} picture{'s' if len(images) > 1 else ''} in this chat, "
@@ -526,7 +559,9 @@ class Brain:
         else:
             messages.append({"role": "user", "content": content})
         try:
-            for _ in range(CONFIG["max_tool_rounds"]):
+            for step in range(AGENT_ROUNDS if agent else CONFIG["max_tool_rounds"]):
+                if agent:
+                    self.shrink_tool_results(messages, context_length)
                 answer, calls = "", []
                 stream = self.client.chat(
                     model=model,
@@ -547,6 +582,8 @@ class Brain:
                     if msg.tool_calls:
                         calls.extend(msg.tool_calls)
                 messages.append({"role": "assistant", "content": answer, "tool_calls": calls or None})
+                if agent and calls and answer.strip():
+                    yield {"type": "step", "text": answer.strip().splitlines()[-1][:200]}
                 if not calls:
                     yield {"type": "done"}
                     return
@@ -590,6 +627,7 @@ class Brain:
                         messages.append({"role": "tool", "content": result, "tool_name": name})
                         continue
                     if name == "save_file":
+                        yield {"type": "tool", "name": name, "args": {"filename": args.get("filename", "")}}
                         try:
                             path = docs.save(args.get("filename", "Document.docx"), args.get("content", ""))
                             yield {"type": "saved", "path": str(path), "name": path.name}
