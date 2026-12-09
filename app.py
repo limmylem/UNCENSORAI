@@ -23,6 +23,7 @@ import phone
 import pictures
 import projects
 import settings
+import speech
 import voice
 from brain import CONFIG, HERE, PERSONAL, Brain
 
@@ -36,8 +37,9 @@ VERSION = (HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() 
 pick_folder_hook = None        # set by the Mac app: shows a "choose folder" window, returns a path or None
 pick_file_hook = None          # same, for choosing a backup .zip
 writer_done_hook = None        # set by the Mac app: hides the writing helper window
+window_hooks = {}              # set by the Mac app: "hide" / "show" the main window (for screenshots)
 # things a phone may not do: they act on the Mac itself (microphone, speakers, Finder, downloads, models, phone settings)
-MAC_ONLY = ("/api/writer", "/api/phone", "/api/voice/", "/api/speak", "/api/pick_folder", "/api/open", "/api/library/add", "/api/backup",
+MAC_ONLY = ("/api/screenshot", "/api/writer", "/api/phone", "/api/voice/", "/api/speak", "/api/pick_folder", "/api/open", "/api/library/add", "/api/backup",
             "/api/library/remove", "/api/model/delete", "/api/pull", "/api/export")
 
 
@@ -144,6 +146,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(PAGE)
         elif self.path == "/api/status":
             self.send_json({**brain.status(), "version": VERSION, "remote": self.remote, "ollama_old": ollama_old(),
+                            "natural_voice": speech.ready() and settings.get().get("voice", "mac") != "mac",
                             "voice": "unsupported" if self.remote else voice.availability()})
         elif self.path == "/api/models":
             self.send_json({"current": brain.model, "installed": brain.installed_models(),
@@ -164,7 +167,25 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif self.path == "/api/speak/status":
-            self.send_json({"speaking": bool(speaker and speaker.poll() is None)})
+            self.send_json({"speaking": bool(speaker and speaker.poll() is None) or speech.speaking()})
+        elif self.path == "/api/voice/setup":
+            self.send_json({"ready": speech.ready(), **speech.setup_status, "voices": speech.VOICES})
+        elif self.path.startswith("/api/tts?"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            st = settings.get()
+            try:
+                path = speech.synth(q.get("text", [""])[0][:1500], q.get("voice", [st["voice"]])[0],
+                                    st.get("voice_speed", 1.0))
+                body = path.read_bytes()
+                path.unlink(missing_ok=True)
+            except speech.SpeechError as e:
+                self.send_json({"error": str(e)}, 409)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif self.path.startswith("/api/search?"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
             self.send_json(chats.search(q))
@@ -301,6 +322,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"pasted": pasted})
         elif self.path == "/api/writer/permission":
             subprocess.Popen(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"])
+            self.send_json({"ok": True})
+        elif self.path == "/api/screenshot":
+            import screen
+            try:
+                self.send_json(screen.capture(window_hooks.get("hide"), window_hooks.get("show")))
+            except Exception as e:
+                self.send_json({"error": str(e)}, 400)
+        elif self.path == "/api/voice/setup":
+            if speech.setup_status["state"] != "installing":
+                speech.setup_status.update(state="installing", message="Starting…")
+                threading.Thread(target=lambda: _quiet(speech.install), daemon=True).start()
             self.send_json({"ok": True})
         elif self.path == "/api/backup/create":
             try:
@@ -545,13 +577,26 @@ class Handler(BaseHTTPRequestHandler):
 speaker = None
 
 
+def _quiet(fn):
+    try:
+        fn()
+    except Exception as e:
+        print(e)
+
+
 def speak(text):
-    """Read text aloud with the Mac's built-in voice. Empty text just stops. Returns False where unsupported."""
+    """Read text aloud: the natural voice if it's set up, else the Mac's built-in voice. Empty text just stops.
+    Returns False where unsupported."""
     global speaker
     if speaker and speaker.poll() is None:
         speaker.terminate()
+    speech.stop()
     if sys.platform != "darwin":
         return False
+    st = settings.get()
+    if text.strip() and st.get("voice", "mac") != "mac" and speech.ready():
+        speech.speak(text, st["voice"], st.get("voice_speed", 1.0))
+        return True
     if text.strip():
         speaker = subprocess.Popen(["say", "-r", "185"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL)

@@ -22,7 +22,10 @@ DEFAULTS = {
     "theme": "dark",              # dark, light or system
     "quick_key": True,            # Option+Space brings Local AI to the front (Mac)
     "menu_bar": True,             # a Local AI icon in the Mac's menu bar
-    "writer_key": True,           # Option+Shift+Space opens the writing helper (Mac)
+    "voice": "bf_emma",           # natural voice (see speech.VOICES), or "mac" for the Mac's built-in voice
+    "voice_speed": 1.0,
+    "writer_key": True,
+    "screen_key": True,           # Option+Shift+S: screenshot into a new message (Mac)           # Option+Shift+Space opens the writing helper (Mac)
     "auto_memory": True,          # pick up facts about the user without being asked
     "auto_backup": True,          # weekly backup to iCloud Drive (or Downloads)
     "briefing": {"enabled": False, "time": "07:30", "topics": "World news, UK news, Technology",
@@ -67,7 +70,11 @@ def update(changes):
         s["allow_code"] = changes["allow_code"]
     if isinstance(changes.get("quick_key"), bool):
         s["quick_key"] = changes["quick_key"]
-    for key in ("auto_memory", "auto_backup", "writer_key"):
+    if isinstance(changes.get("voice"), str) and len(changes["voice"]) < 30:
+        s["voice"] = changes["voice"]
+    if isinstance(changes.get("voice_speed"), (int, float)):
+        s["voice_speed"] = round(min(1.5, max(0.7, float(changes["voice_speed"]))), 2)
+    for key in ("auto_memory", "auto_backup", "writer_key", "screen_key"):
         if isinstance(changes.get(key), bool):
             s[key] = changes[key]
     if isinstance(changes.get("menu_bar"), bool):

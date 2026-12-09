@@ -198,6 +198,9 @@
   #attach { background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 12px;
             padding: 11px 13px; cursor: pointer; font-size: 16px; }
   #attach:hover { color: var(--text); }
+  #screenbtn { background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 12px;
+               padding: 11px 12px; cursor: pointer; font-size: 16px; }
+  #screenbtn:hover { color: var(--text); }
   #pending { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
   #pending:empty { display: none; }
   .chip { display: inline-flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line);
@@ -337,6 +340,7 @@
     <form id="form">
       <button id="attach" type="button" title="Attach pictures, PDFs, Word or text files (or drag them onto the window)">📎</button>
       <input id="fileinput" type="file" multiple hidden>
+      <button id="screenbtn" class="maconly" type="button" title="Look at my screen: attach a screenshot (or press Option+Shift+S in any app)">🖥️</button>
       <button id="mic" class="maconly" type="button" title="Speak a message (click again to stop)">🎤</button>
       <textarea id="input" rows="1" placeholder="Message Local AI…" autofocus></textarea>
       <button id="send" type="submit">Send</button>
@@ -425,6 +429,13 @@
   <label class="switch"><input type="checkbox" id="allowcode"> Let the AI run Python code for maths, spreadsheets and charts</label>
   <p class="help" style="margin-top:6px">It always shows you the code and waits for you to click <b>Run</b>. The code runs on your Mac
     with your user's permissions, so skip anything you don't understand or didn't ask for.</p>
+
+  <h3>🗣️ Voice</h3>
+  <p class="help">The voice for 🔊 Read aloud, 🎙️ Talk and your phone. The natural voices sound like a real person
+    and are made on your Mac (a one-time 500 MB download).</p>
+  <div class="row"><select id="voicesel" style="background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px"></select>
+    <button class="pbtn" id="voicetry">▶ Try it</button><button class="pbtn" id="voicesetup">Download natural voices</button>
+    <span class="help" id="voicemsg" style="margin:0"></span></div>
 
   <div class="maconly">
   <h3>📱 Use it on your phone</h3>
@@ -812,7 +823,9 @@ function plainText(mdText) {
     .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, "$1").replace(/https?:\/\/\S+/g, "")
     .replace(/\[\d+\]/g, "").replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, "").replace(/[#*_`>|]/g, " ").replace(/\s+/g, " ").trim();
 }
+let naturalVoice = false;
 function stopReading() {
+  stopBrowserAudio();
   if (!remote()) fetch("/api/speak/stop", {method: "POST"}); if (window.speechSynthesis) speechSynthesis.cancel();
   clearInterval(readPoll); if (readingBtn) readingBtn.textContent = "🔊 Read aloud"; readingBtn = null;
 }
@@ -824,6 +837,10 @@ async function readAloud(text, btn) {
   const plain = plainText(text);
   let ok = false;
   if (!remote()) try { ok = (await (await fetch("/api/speak", {method: "POST", body: JSON.stringify({text: plain})})).json()).ok; } catch {}
+  if (!ok && remote() && naturalVoice) {
+    playInBrowser(plain).then(() => { if (readingBtn === btn) stopReading(); });
+    return;
+  }
   if (ok) {  // Mac voice: check when it finishes
     readPoll = setInterval(async () => {
       try { if (!(await (await fetch("/api/speak/status")).json()).speaking) stopReading(); } catch { stopReading(); }
@@ -979,7 +996,7 @@ async function checkStatus() {
     const s = await (await fetch("/api/status")).json();
     if (s.version) $("version").textContent = "v" + s.version;
     voiceState = s.voice || "unsupported";
-    document.body.classList.toggle("remote", !!s.remote);
+    document.body.classList.toggle("remote", !!s.remote); naturalVoice = !!s.natural_voice;
     document.body.classList.toggle("voice", voiceState !== "unsupported");
     loadModels();
     if (s.ok) {
@@ -1108,6 +1125,18 @@ function alertBanner(msg) {
   setTimeout(() => { if (banner.textContent === msg) banner.style.display = "none"; }, 6000);
 }
 $("attach").onclick = () => $("fileinput").click();
+window.addScreenshot = item => {
+  if (item.error) return alertBanner(item.error);
+  pending.push({...item}); drawPending();
+  if (!input.value.trim()) input.placeholder = "Ask about your screen, e.g. \"what does this error mean?\"";
+  input.focus();
+};
+$("screenbtn").onclick = async () => {
+  $("screenbtn").disabled = true;
+  try { addScreenshot(await (await fetch("/api/screenshot", {method: "POST"})).json()); }
+  catch { alertBanner("Couldn't take a screenshot."); }
+  $("screenbtn").disabled = false;
+};
 $("fileinput").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
 let dragDepth = 0;
 document.addEventListener("dragenter", e => { if (e.dataTransfer?.types?.includes("Files")) { e.preventDefault(); dragDepth++; document.body.classList.add("dragging"); } });
@@ -1144,7 +1173,7 @@ async function openSettings() {
   $("usemem").checked = prefs.use_memory;
   $("allowcode").checked = prefs.allow_code;
   $("quickkey").checked = prefs.quick_key !== false;
-  $("menubar").checked = prefs.menu_bar !== false; $("writerkey").checked = prefs.writer_key !== false;
+  $("menubar").checked = prefs.menu_bar !== false; drawVoices(); $("writerkey").checked = prefs.writer_key !== false;
   $("automem").checked = prefs.auto_memory !== false; $("autobackup").checked = prefs.auto_backup !== false;
   if (!remote()) drawBackup();
   const br = prefs.briefing || {};
@@ -1156,6 +1185,53 @@ async function openSettings() {
   $("settings").classList.add("open");
   drawFolders(); drawModels(); if (!remote()) drawPhone();
 }
+
+// ---------- voice choice ----------
+let voicePoll = null, voiceReady = false;
+async function drawVoices() {
+  let v = {ready: false, voices: {}};
+  try { v = await (await fetch(remote() ? "/api/status" : "/api/voice/setup")).json(); } catch {}
+  if (remote()) { v = {ready: v.natural_voice, voices: {}}; }
+  const sel = $("voicesel"), cur = prefs.voice || "bf_emma";
+  const names = Object.entries(v.voices || {});
+  sel.innerHTML = names.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join("") +
+    `<option value="mac">Mac's built-in voice</option>`;
+  sel.value = names.some(([id]) => id === cur) || cur === "mac" ? cur : "mac";
+  const installing = v.state === "installing"; voiceReady = !!v.ready;
+  $("voicesetup").style.display = v.ready || remote() ? "none" : "";
+  $("voicesetup").disabled = installing;
+  $("voicemsg").textContent = installing ? v.message : v.state === "error" ? "⚠️ " + v.message : v.ready ? "" : "Natural voices aren't downloaded yet.";
+  clearTimeout(voicePoll);
+  if (installing && $("settings").classList.contains("open")) voicePoll = setTimeout(drawVoices, 1000);
+}
+$("voicesetup").onclick = async () => { await fetch("/api/voice/setup", {method: "POST"}); setTimeout(drawVoices, 300); };
+$("voicetry").onclick = async () => {
+  const voice = $("voicesel").value;
+  if (voice === "mac") return readAloud("Hello! This is the Mac's built-in voice.", $("voicetry"));
+  const a = new Audio("/api/tts?voice=" + voice + "&text=" + encodeURIComponent("Hello! This is how I sound. Nice to meet you."));
+  a.onerror = () => alertBanner("Download the natural voices first."); a.play();
+};
+
+// natural voice in the browser (used on the phone): fetch and play speech one piece at a time
+let browserAudio = null, browserGen = 0;
+function splitSpeech(text) {
+  const out = []; let cur = "";
+  for (const s of text.split(/(?<=[.!?…])\s+|\n+/)) { if (cur && cur.length + s.length > 280) { out.push(cur); cur = ""; } cur = (cur + " " + s).trim(); }
+  if (cur) out.push(cur); return out;
+}
+async function playInBrowser(text) {
+  const gen = ++browserGen;
+  const parts = splitSpeech(text), urls = parts.map(p => "/api/tts?text=" + encodeURIComponent(p));
+  let next = fetch(urls[0]).then(r => r.blob());
+  for (let i = 0; i < parts.length && gen === browserGen; i++) {
+    const blob = await next;
+    if (i + 1 < parts.length) next = fetch(urls[i + 1]).then(r => r.blob());
+    if (gen !== browserGen) break;
+    browserAudio = new Audio(URL.createObjectURL(blob));
+    await new Promise(res => { browserAudio.onended = browserAudio.onerror = res; browserAudio.play().catch(res); });
+  }
+}
+function stopBrowserAudio() { browserGen++; if (browserAudio) browserAudio.pause(); }
 
 // ---------- backup ----------
 async function drawBackup() {
@@ -1308,7 +1384,7 @@ $("saveset").onclick = async () => {
   prefs = {...prefs, ...await (await fetch("/api/settings", {method: "POST", body: JSON.stringify({
     answer_length: chosen("lengths"), default_mode: chosen("defmode"), temperature: +$("temp").value,
     system_prompt: p === prefs.default_system_prompt ? "" : p, use_memory: $("usemem").checked,
-    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, menu_bar: $("menubar").checked, writer_key: $("writerkey").checked, auto_memory: $("automem").checked, auto_backup: $("autobackup").checked, briefing: briefingForm(), theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
+    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, menu_bar: $("menubar").checked, voice: (voiceReady || $("voicesel").value !== "mac") ? $("voicesel").value : prefs.voice, writer_key: $("writerkey").checked, auto_memory: $("automem").checked, auto_backup: $("autobackup").checked, briefing: briefingForm(), theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
   fillPersonas(); applyTheme(prefs.theme);
   $("settings").classList.remove("open");
 };

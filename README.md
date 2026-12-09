@@ -69,6 +69,12 @@ while you chat, and close it to stop the AI.
   version. The first picture sets things up: the picture tools (about 1.5 GB) and the picture model (about 6 GB)
   are downloaded once, which takes a while. After that a picture takes about 30–60 seconds on an M3. Needs an
   Apple silicon Mac (M1 or newer).
+- **🖼️ Restyle your photos:** attach a photo and say "make it look like an oil painting", "turn this into a
+  cartoon" or "change the sky to a sunset". It redraws your photo in the new style (it's not precise editing like
+  removing one object).
+- **🖥️ Look at my screen:** press **Option+Shift+S** in any app (or the 🖥️ button by the message box) and a
+  screenshot is attached to a new message: ask "what does this error mean?" or "summarise this page". The first
+  time, allow Local AI in System Settings > Privacy & Security > Screen Recording.
 - **📺 YouTube and web links:** paste a link in your message, e.g. "summarise this https://youtube.com/…" or "what
   does this article say about prices? https://…". The video's captions or the page's text are attached to the chat,
   so you can keep asking about it. Long videos work too.
@@ -109,7 +115,9 @@ while you chat, and close it to stop the AI.
   shows it to you; nothing runs until you click **▶ Run**. Results and charts appear in the chat. You can turn
   this off in Settings. The code runs on your Mac with your permissions, so only run code you're happy with.
 - **🔍 Search chats** with the box in the sidebar: it searches titles and every message.
-- **🔊 Read aloud** under any answer uses your Mac's built-in voice.
+- **🔊 Read aloud** under any answer, and Talk mode, can use a **natural voice** that sounds like a real person
+  (Kokoro, made on your Mac). In Settings > Voice, click **Download natural voices** (about 500 MB, once), pick a
+  voice and click ▶ Try it. On your phone, Read aloud uses the same voice.
 - **🎤 Dictate:** click 🎤 by the message box, speak, and your words are typed in for you.
 - **🎙️ Talk:** hands-free voice chat. Just talk; when you pause it answers out loud, then listens again.
   Press **End** or Esc to stop. Speech is turned into text on your Mac (Whisper); the first use installs the
@@ -148,7 +156,8 @@ It loads automatically the next time you start the AI.
 - `tools/`: the AI's abilities (web search, reading pages, saving files, searching your files)
 - `library.py`: the My files search index; `docs.py`: Word/Excel saving; `phone.py`: phone access;
   `briefing.py`: the daily briefing; `pictures.py`: making pictures; `links.py`: YouTube/web links;
-  `ocr.py`: text in photos and scans; `macapps.py`: Reminders and Calendar; `backup.py`: backups; `writer.py`: the writing helper
+  `ocr.py`: text in photos and scans; `macapps.py`: Reminders and Calendar; `backup.py`: backups; `writer.py`: the writing helper; `speech.py`: the natural voice;
+  `screen.py`: screenshots
 - `config.json`: settings
 
 ## Releasing an update

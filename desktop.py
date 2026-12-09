@@ -52,6 +52,27 @@ def setup_mac(window):
         else:
             show()
 
+    def hide_window():
+        NSApplication.sharedApplication().hide_(None)
+
+    def show_window():
+        from PyObjCTools import AppHelper
+        AppHelper.callAfter(show)
+
+    app.window_hooks.update(hide=lambda: AppHelper.callAfter(hide_window), show=show_window)
+
+    def look_at_screen():  # runs on the main thread: grab the screen as it is now, then bring Local AI up
+        def go():
+            import json
+            import screen
+            try:
+                item = screen.capture()
+                js = f"window.addScreenshot && addScreenshot({json.dumps(item)})"
+            except Exception as e:
+                js = f"window.alertBanner && alertBanner({json.dumps(str(e))})"
+            AppHelper.callAfter(lambda: show(js))
+        threading.Thread(target=go, daemon=True).start()
+
     def fix_writing():  # runs on the main thread
         def go():
             import writer
@@ -71,11 +92,14 @@ def setup_mac(window):
                 if st.get("writer_key", True):
                     ok = hotkey.register(fix_writing, hotkey.KEY_SPACE, hotkey.OPTION | hotkey.SHIFT)
                     print("Option+Shift+Space writing helper:", "on" if ok else "couldn't register")
+                if st.get("screen_key", True):
+                    ok = hotkey.register(look_at_screen, hotkey.KEY_S, hotkey.OPTION | hotkey.SHIFT)
+                    print("Option+Shift+S look at screen:", "on" if ok else "couldn't register")
             except Exception as e:
                 print("shortcut unavailable:", e)
         if st.get("menu_bar", True):
             try:
-                menu_bar(window, show, fix_writing)
+                menu_bar(window, show, fix_writing, look_at_screen)
             except Exception as e:
                 print("menu bar icon unavailable:", e)
 
@@ -111,7 +135,7 @@ def open_writer(main_window):
     AppHelper.callAfter(lambda: NSApplication.sharedApplication().activateIgnoringOtherApps_(True))
 
 
-def menu_bar(window, show, fix_writing):
+def menu_bar(window, show, fix_writing, look_at_screen):
     from AppKit import NSImage, NSMenu, NSMenuItem, NSStatusBar, NSVariableStatusItemLength
     from Foundation import NSObject
 
@@ -124,6 +148,9 @@ def menu_bar(window, show, fix_writing):
 
         def writing_(self, sender):
             fix_writing()
+
+        def screen_(self, sender):
+            look_at_screen()
 
         def briefing_(self, sender):
             app.run_briefing_now()
@@ -145,6 +172,7 @@ def menu_bar(window, show, fix_writing):
     item.button().setToolTip_("Local AI")
     menu = NSMenu.alloc().init()
     for title, action, key in (("Show Local AI", "show:", ""), ("New chat", "newChat:", ""),
+                               ("Ask about my screen (⌥⇧S)", "screen:", ""),
                                ("Fix my writing (⌥⇧Space)", "writing:", ""),
                                ("Daily briefing now", "briefing:", ""), (None, None, None),
                                ("Quit Local AI", "quit:", "q")):

@@ -5,6 +5,7 @@ import ctypes.util
 import sys
 
 KEY_SPACE = 49
+KEY_S = 1
 OPTION = 1 << 11
 SHIFT = 1 << 9
 _keep = []        # stop Python from freeing the callbacks

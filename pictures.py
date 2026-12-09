@@ -38,35 +38,22 @@ def installed():
     return _cli().exists()
 
 
-def _run(cmd, env=None):
-    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
-    if r.returncode != 0:
-        raise PictureError((r.stderr or r.stdout).strip().splitlines()[-1] if (r.stderr or r.stdout).strip()
-                           else f"{cmd[0]} failed")
-
-
 def install(status):
     """Set up the picture tools. status(text) reports progress."""
+    import pyenv
     if not supported():
         raise PictureError("Making pictures needs a Mac with Apple silicon (M1 or newer).")
-    status("Setting up the picture tools (first time only, a few minutes)…")
+    status("Setting up the picture tools (first time only: about 1.5 GB, a few minutes)…")
     try:
-        import uv  # noqa: F401
-    except ImportError:
-        _run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-q", "uv"])
-    uv = [sys.executable, "-m", "uv"]
-    env = {**os.environ, "UV_PYTHON_INSTALL_DIR": str(DATA / "python")}
-    if not (ENGINE / "bin" / "python").exists():
-        status("Setting up the picture tools: getting Python 3.12…")
-        _run(uv + ["venv", "--python", "3.12", str(ENGINE)], env)
-    status("Setting up the picture tools: installing (about 1.5 GB, a few minutes)…")
-    _run(uv + ["pip", "install", "--python", str(ENGINE / "bin" / "python"), MFLUX], env)
+        pyenv.ensure("pictures", [MFLUX], status)
+    except pyenv.EnvError as e:
+        raise PictureError(f"Couldn't install the picture tools ({e}).")
     if not installed():
         raise PictureError("The picture tools didn't install properly.")
 
 
-def make(prompt, shape, out_path, status, stop=None):
-    """Make one picture. status(text) reports progress. Returns the seed used."""
+def make(prompt, shape, out_path, status, stop=None, image=None, strength=0.6):
+    """Make one picture (or restyle `image`, a file path). status(text) reports progress. Returns the seed."""
     global _proc
     if not installed():
         install(status)
@@ -74,6 +61,8 @@ def make(prompt, shape, out_path, status, stop=None):
     seed = random.randint(1, 2**31 - 1)
     cmd = [str(_cli()), "--model", MODEL, "--prompt", prompt, "--steps", str(STEPS), "--width", str(w),
            "--height", str(h), "--seed", str(seed), "--output", str(out_path), "--low-ram"]
+    if image:
+        cmd += ["--image", str(image), str(strength)]
     env = {**os.environ, "HF_HUB_ENABLE_HF_TRANSFER": "1", "PYTHONUNBUFFERED": "1"}
     status("Getting the picture model ready…")
     _proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)

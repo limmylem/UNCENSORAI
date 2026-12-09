@@ -56,6 +56,11 @@ PICTURE_REQUEST = re.compile(
     r"(?:draw(?!\s+(?:up|out|on|from|in|attention|conclusions?|the line|blood|a conclusion)\b)|paint|sketch|illustrate|(?:make|create|generate|design|render|produce|give)\s+(?:me\s+)?"
     r"(?:a|an|some|another|\d+)?\s*(?:\w+\s+)?(?:picture|image|photo|drawing|painting|illustration|logo|wallpaper"
     r"|portrait|poster|icon|artwork|sketch|cartoon)s?)\b", re.I)
+EDIT_REQUEST = re.compile(
+    r"\b(?:make (?:it|this|me|him|her|them|the \w+)|turn (?:it|this|me|him|her|them|the \w+)|change|convert|transform|"
+    r"restyle|redraw|repaint|reimagine|stylis|styliz|edit|put (?:me|him|her|them|it))\b.*\b(?:into|like|look|style|"
+    r"painting|cartoon|anime|sketch|watercolou?r|pixar|lego|comic|drawing|portrait|colou?r|background|sky|night|"
+    r"winter|summer|snow|sunset|older|younger|vintage|black and white|3d|render|realistic|photo)", re.I)
 QUERY_SCHEMA = {
     "type": "object",
     "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
@@ -79,6 +84,15 @@ def pick_model():
         if ram >= entry["min_memory_gb"]:
             best = entry
     return best
+
+
+def photo_shape(path):
+    try:
+        from PIL import Image
+        w, h = Image.open(path).size
+    except Exception:
+        return "square"
+    return "wide" if w > h * 1.2 else "tall" if h > w * 1.2 else "square"
 
 
 def load_tools():
@@ -258,7 +272,7 @@ class Brain:
         return [f for f in facts if isinstance(f, str) and 6 < len(f) < 200][:3]
 
     # ---------- pictures ----------
-    def picture_prompt(self, text, history):
+    def picture_prompt(self, text, history, image=None):
         """Turn a request like 'draw a fox in the snow' into a detailed prompt for the image model."""
         before = next((t.get("picture_prompt") for t in reversed(history) if t.get("picture_prompt")), None)
         r = self.client.chat(
@@ -271,12 +285,15 @@ class Brain:
                 "Put words that must appear in the picture in quotes. shape: wide for landscapes, scenes and "
                 "wallpapers; tall for portraits, people standing, posters and phone wallpapers; otherwise square."
                 + (f" The previous picture's prompt was: {before}. If the user is asking for a change to it, "
-                   f"keep everything else the same." if before else ""))},
-                {"role": "user", "content": text}])
+                   f"keep everything else the same." if before and not image else "")
+                + (" The user attached a photo to change: describe what the FINAL picture should look like "
+                   "(the people, objects and layout of their photo, with their change applied). Pick the shape "
+                   "that matches the photo." if image else ""))},
+                {"role": "user", "content": text, **({"images": [image]} if image else {})}])
         data = json.loads(r.message.content)
         return data["prompt"].strip() or text, data.get("shape", "square")
 
-    def make_picture(self, prompt, shape):
+    def make_picture(self, prompt, shape, image=None):
         """Make the picture (unloading the chat model first so both fit in memory). Yields events, then returns
         a result dict for the chat history."""
         if not pictures.supported():
@@ -289,17 +306,25 @@ class Brain:
             pass
         out = files.DIR / f"picture-{uuid.uuid4().hex[:8]}.png"
         files.DIR.mkdir(parents=True, exist_ok=True)
+        source = None
+        if image:  # the photo being restyled, as a file mflux can read
+            import base64
+            source = files.DIR / f"source-{uuid.uuid4().hex[:8]}.png"
+            source.write_bytes(base64.b64decode(image))
+            shape = photo_shape(source)
         q, result = queue.Queue(), {}
 
         def work():
             try:
-                result["seed"] = pictures.make(prompt, shape, out, lambda t: q.put(t))
+                result["seed"] = pictures.make(prompt, shape, out, lambda t: q.put(t), image=source)
             except Exception as e:
                 result["error"] = str(e)
             q.put(None)
         threading.Thread(target=work, daemon=True).start()
         while (msg := q.get()) is not None:
             yield {"type": "stage", "text": msg}
+        if source:
+            source.unlink(missing_ok=True)
         if "error" in result:
             yield {"type": "error", "text": result["error"]}
             return None
@@ -498,15 +523,18 @@ class Brain:
         if fact and memory.add(fact):
             yield {"type": "tool", "name": "remember", "args": {"fact": fact}}
             tool_list = [t for t in tool_list if t["function"]["name"] != "remember"]
-        if mode != "files" and not images and PICTURE_REQUEST.search(text):
+        editing = bool(images) and mode != "files" and bool(EDIT_REQUEST.search(text))
+        if editing or (mode != "files" and PICTURE_REQUEST.search(text)):
+            photo = images[-1] if editing else None
             try:
-                yield {"type": "stage", "text": "Planning the picture…"}
-                prompt, shape = self.picture_prompt(text, history)
+                yield {"type": "stage", "text": "Looking at your photo…" if photo else "Planning the picture…"}
+                prompt, shape = self.picture_prompt(text, history, photo)
             except Exception:
                 prompt, shape = text, "square"
-            pic = yield from self.make_picture(prompt, shape)
+            pic = yield from self.make_picture(prompt, shape, photo)
             if pic:
-                yield {"type": "token", "text": "🎨 Here's your picture. Ask me for changes, or click ↻ Regenerate for another version."}
+                yield {"type": "token", "text": ("🎨 Here's your restyled photo." if photo else "🎨 Here's your picture.")
+                       + " Ask me for changes, or click ↻ Regenerate for another version."}
             yield {"type": "done"}
             return
         try:
