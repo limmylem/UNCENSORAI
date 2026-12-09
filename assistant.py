@@ -24,7 +24,7 @@ def main():
             print("(conversation cleared)\n")
             continue
         if user.startswith("/model "):
-            brain.model = user.split(maxsplit=1)[1]
+            brain.set_model(user.split(maxsplit=1)[1])
             print(f"(now using {brain.model})\n")
             continue
         print("\nAI: ", end="", flush=True)

@@ -44,7 +44,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": True})
         elif self.path == "/api/model":
             with lock:
-                brain.model = data.get("model", brain.model)
+                brain.set_model(data.get("model", brain.model))
             self.send_json(brain.status())
         elif self.path == "/api/pull":
             self.send_response(200)
@@ -58,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/x-ndjson")
             self.end_headers()
             with lock:
-                for ev in brain.ask(data.get("text", ""), bool(data.get("web"))):
+                for ev in brain.ask(data.get("text", ""), data.get("mode", "auto"), bool(data.get("think"))):
                     self.wfile.write((json.dumps(ev) + "\n").encode())
                     self.wfile.flush()
         else:

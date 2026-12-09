@@ -20,8 +20,8 @@ fi
 echo "Installing Python packages (first run only)..."
 pip install --quiet --disable-pip-version-check -r requirements.txt
 
-echo "Making sure the AI model is downloaded (first time is about 2.5 GB)..."
-ollama pull "$(python -c "import json;print(json.load(open('config.json'))['model'])")"
+echo "Making sure the AI model is downloaded (first time only, picked to suit this computer's memory)..."
+ollama pull "$(python -c "import brain;print(brain.pick_model()['model'] if brain.CONFIG['model']=='auto' else brain.CONFIG['model'])")"
 
 echo "Starting the chat window..."
 python app.py

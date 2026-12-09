@@ -1,8 +1,11 @@
-"""The shared AI logic: talks to the Ollama model and runs tools. Used by both the window and the terminal."""
+"""The shared AI logic: talks to the Ollama model, searches the web and runs tools.
+Used by both the app window (app.py / desktop.py) and the terminal (assistant.py)."""
 import datetime
 import importlib
 import json
+import os
 import pkgutil
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import ollama
@@ -11,6 +14,30 @@ import tools
 
 HERE = Path(__file__).parent
 CONFIG = json.loads((HERE / "config.json").read_text())
+
+QUERY_SCHEMA = {
+    "type": "object",
+    "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
+    "required": ["queries"],
+}
+
+
+def memory_gb():
+    """This computer's memory (RAM) in GB, or 0 if it can't be read."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
+    except (ValueError, OSError, AttributeError):
+        return 0
+
+
+def pick_model():
+    """The best model in config.json's auto_models list that fits this computer's memory."""
+    ram = memory_gb()
+    best = CONFIG["auto_models"][0]
+    for entry in CONFIG["auto_models"]:
+        if ram >= entry["min_memory_gb"]:
+            best = entry
+    return best
 
 
 def load_tools():
@@ -25,12 +52,22 @@ def load_tools():
 class Brain:
     def __init__(self):
         self.client = ollama.Client(host=CONFIG["ollama_host"])
-        self.model = CONFIG["model"]
         self.tools = load_tools()
+        if CONFIG["model"] == "auto":
+            self.set_model(pick_model()["model"])
+        else:
+            self.set_model(CONFIG["model"])
         self.reset()
 
+    # ---------- setup ----------
+    def set_model(self, name):
+        self.model = name
+        entry = next((e for e in CONFIG["auto_models"] if e["model"] == name), None)
+        self.context_length = entry["context_length"] if entry else CONFIG["context_length"]
+        self.size_gb = entry["size_gb"] if entry else None
+
     def reset(self):
-        today = datetime.date.today().isoformat()
+        today = datetime.date.today().strftime("%A %d %B %Y")
         self.messages = [{"role": "system", "content": f"{CONFIG['system_prompt']}\nToday's date is {today}."}]
 
     def status(self):
@@ -38,29 +75,13 @@ class Brain:
         try:
             names = [m.model for m in self.client.list().models]
         except Exception:
-            return {"ok": False, "code": "no_ollama", "problem": "Ollama isn't running. Open the Ollama app, then reopen Local AI."}
-        if not any(n == self.model or n.split(":")[0] == self.model and n.endswith(":latest") for n in names):
-            return {"ok": False, "code": "no_model", "problem": f"The AI model ({self.model}) isn't downloaded yet."}
-        return {"ok": True, "model": self.model, "tools": list(self.tools)}
-
-    def web_context(self, text):
-        """Always-search mode: search the web, read the top pages, and return them as context."""
-        yield {"type": "tool", "name": "web_search", "args": {"query": text}}
-        try:
-            from ddgs import DDGS
-            results = DDGS().text(text, max_results=5) or []
-        except Exception as e:
-            yield {"type": "context", "text": f"(Web search failed: {e})"}
-            return
-        parts = [f"- {r['title']} ({r['href']}): {r['body']}" for r in results]
-        for r in results[:2]:
-            yield {"type": "tool", "name": "fetch_page", "args": {"url": r["href"]}}
-            try:
-                page = self.tools["fetch_page"].run(r["href"])[:3000]
-                parts.append(f"\nPage {r['href']}:\n{page}")
-            except Exception:
-                pass
-        yield {"type": "context", "text": "\n".join(parts) or "(No web results found.)"}
+            return {"ok": False, "code": "no_ollama",
+                    "problem": "Ollama isn't running. Open the Ollama app, then reopen Local AI."}
+        if self.model not in names and f"{self.model}:latest" not in names:
+            size = f" (about {self.size_gb} GB)" if self.size_gb else ""
+            return {"ok": False, "code": "no_model", "model": self.model,
+                    "problem": f"Downloading the AI model{size}. This happens once."}
+        return {"ok": True, "model": self.model, "tools": list(self.tools), "memory_gb": round(memory_gb())}
 
     def pull(self):
         """Download the current model. Yields progress dicts."""
@@ -77,36 +98,131 @@ class Brain:
         except Exception:
             return []
 
-    def ask(self, text, always_search=False):
-        """Run one user turn. Yields events: {'type': 'tool'|'token'|'done'|'error', ...}."""
-        content = text
-        if always_search:
-            for ev in self.web_context(text):
-                if ev["type"] == "context":
-                    content = (f"Web results for my question (today's date is in your instructions):\n{ev['text']}\n\n"
-                               f"Using these results, answer and cite the URLs you used.\nMy question: {text}")
+    # ---------- web research ----------
+    def plan_queries(self, text):
+        """Ask the model for several different web searches that together answer the question."""
+        today = datetime.date.today().isoformat()
+        try:
+            r = self.client.chat(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": (
+                        "You plan web research. Write 4 short, different web search queries that together "
+                        "cover the user's question from different angles (background, specifics, latest news, "
+                        f"opinions or comparisons). Today is {today}. Reply only with JSON: {{\"queries\": [...]}}")},
+                    {"role": "user", "content": text},
+                ],
+                format=QUERY_SCHEMA, think=False, options={"num_ctx": 4096, "temperature": 0.3},
+            )
+            queries = [q.strip() for q in json.loads(r.message.content)["queries"] if q.strip()]
+        except Exception:
+            queries = []
+        return ([text] + [q for q in queries if q.lower() != text.lower()])[:5]
+
+    def gather(self, queries, n_pages, chars_per_page):
+        """Search for every query, then read the best pages. Yields tool events, then a 'sources' event."""
+        from ddgs import DDGS
+
+        result_lists = []
+        for q in queries:
+            yield {"type": "tool", "name": "web_search", "args": {"query": q}}
+            try:
+                result_lists.append(DDGS().text(q, max_results=6) or [])
+            except Exception:
+                result_lists.append([])
+
+        # take results round-robin across searches, so each angle gets represented
+        picked, seen = [], set()
+        for i in range(6):
+            for results in result_lists:
+                if i < len(results) and results[i]["href"] not in seen:
+                    seen.add(results[i]["href"])
+                    picked.append(results[i])
+        if not picked:
+            yield {"type": "sources", "sources": []}
+            return
+
+        to_read = picked[:n_pages]
+        for r in to_read:
+            yield {"type": "tool", "name": "fetch_page", "args": {"url": r["href"]}}
+
+        def read(r):
+            try:
+                return self.tools["fetch_page"].run(r["href"])[:chars_per_page]
+            except Exception:
+                return ""
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            texts = list(pool.map(read, to_read))
+        sources = [{"title": r["title"], "url": r["href"], "text": t or r["body"]} for r, t in zip(to_read, texts)]
+        # snippets from the results we didn't open
+        sources += [{"title": r["title"], "url": r["href"], "text": r["body"]} for r in picked[n_pages:n_pages + 6]]
+        yield {"type": "sources", "sources": sources}
+
+    def web_prompt(self, text, sources, deep):
+        notes = "\n\n".join(f"[{i}] {s['title']}\nURL: {s['url']}\n{s['text']}" for i, s in enumerate(sources, 1))
+        if not notes:
+            notes = "(The web search returned nothing. Answer from your own knowledge and say so.)"
+        if deep:
+            how = ("Write a thorough, in-depth report that fully answers the question. Start with a short direct "
+                   "answer, then use ## headings for each part, with specifics, numbers, examples and explanations. "
+                   "Use a table where comparing things helps. Point out where sources disagree or are uncertain. "
+                   "Cite sources inline like [1] or [2][4]. End with a 'Sources' list of the numbered titles and URLs you used.")
+        else:
+            how = ("Answer the question fully using these sources, with specifics. Cite sources inline like [1]. "
+                   "End with a short 'Sources' list of the URLs you used.")
+        return f"Web research notes:\n\n{notes}\n\n---\n{how}\n\nQuestion: {text}"
+
+    # ---------- chatting ----------
+    def ask(self, text, mode="auto", think=False):
+        """Run one user turn. mode: 'auto' (the model decides when to search), 'web' (quick search first)
+        or 'research' (several searches, many pages, long report). Yields events for the window:
+        stage, tool, thinking, token, done, error."""
+        content, use_tools = text, True
+        try:
+            if mode in ("web", "research"):
+                deep = mode == "research"
+                if deep:
+                    yield {"type": "stage", "text": "Planning searches…"}
+                    queries = self.plan_queries(text)
+                    big = self.context_length >= 16384
+                    n_pages, chars = (8, 3500) if big else (5, 2500)
                 else:
-                    yield ev
+                    queries, n_pages, chars = [text], 3, 3000
+                sources = []
+                for ev in self.gather(queries, n_pages, chars):
+                    if ev["type"] == "sources":
+                        sources = ev["sources"]
+                    else:
+                        yield ev
+                yield {"type": "stage", "text": "Writing the report…" if deep else "Writing the answer…"}
+                content, use_tools = self.web_prompt(text, sources, deep), False
+        except Exception as e:
+            yield {"type": "error", "text": f"Web search failed ({e}). Answering without it."}
+
         self.messages.append({"role": "user", "content": content})
+        question_index = len(self.messages) - 1
         try:
             for _ in range(CONFIG["max_tool_rounds"]):
-                content, calls = "", []
+                answer, calls = "", []
                 stream = self.client.chat(
                     model=self.model,
                     messages=self.messages,
-                    tools=[t.TOOL for t in self.tools.values()],
-                    options={"num_ctx": CONFIG["context_length"]},
-                    think=CONFIG.get("think", False),
+                    tools=[t.TOOL for t in self.tools.values()] if use_tools else None,
+                    options={"num_ctx": self.context_length},
+                    think=think,
                     stream=True,
                 )
                 for chunk in stream:
                     msg = chunk.message
+                    if getattr(msg, "thinking", None):
+                        yield {"type": "thinking", "text": msg.thinking}
                     if msg.content:
-                        content += msg.content
+                        answer += msg.content
                         yield {"type": "token", "text": msg.content}
                     if msg.tool_calls:
                         calls.extend(msg.tool_calls)
-                self.messages.append({"role": "assistant", "content": content, "tool_calls": calls or None})
+                self.messages.append({"role": "assistant", "content": answer, "tool_calls": calls or None})
                 if not calls:
                     yield {"type": "done"}
                     return
@@ -121,3 +237,8 @@ class Brain:
             yield {"type": "error", "text": "Stopped after too many tool calls."}
         except Exception as e:
             yield {"type": "error", "text": str(e)}
+        finally:
+            # Keep the plain question in memory instead of pages of research notes,
+            # so long chats don't run out of room. The answer already holds what was found.
+            if content != text and question_index < len(self.messages):
+                self.messages[question_index] = {"role": "user", "content": text}

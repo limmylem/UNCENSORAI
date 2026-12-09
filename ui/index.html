@@ -7,11 +7,11 @@
 <style>
   :root {
     --bg: #15161a; --panel: #1d1f24; --line: #2a2d34; --text: #e6e6e6; --muted: #8b8f98;
-    --me: #2f5fd0; --accent: #6b9cff; --code: #111215;
+    --me: #2f5fd0; --accent: #6b9cff; --code: #111215; --green: #8fd6a8; --purple: #c3a6ff;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  body { background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
          display: flex; flex-direction: column; }
   header { display: flex; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--line); }
   header h1 { font-size: 16px; margin: 0; font-weight: 600; }
@@ -21,39 +21,56 @@
              border-radius: 8px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: 13px; }
   #newchat:hover { border-color: var(--muted); }
   #banner { display: none; background: #4a2a12; color: #ffd8b0; padding: 10px 20px; font-size: 14px; }
-  #banner button { margin-left: 10px; background: #ffd8b0; color: #4a2a12; border: none; border-radius: 6px;
-                   padding: 4px 10px; font: inherit; font-weight: 600; cursor: pointer; }
+  #banner .bar { height: 6px; background: #2a1708; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  #banner .bar div { height: 100%; width: 0; background: #ffb066; transition: width .3s; }
   #chat { flex: 1; overflow-y: auto; padding: 24px 0; }
-  .wrap { max-width: 780px; margin: 0 auto; padding: 0 20px; }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 0 20px; }
   .msg { margin: 0 0 18px; display: flex; }
   .msg.me { justify-content: flex-end; }
-  .bubble { max-width: 85%; padding: 10px 14px; border-radius: 14px; overflow-wrap: anywhere; }
+  .bubble { max-width: 88%; padding: 10px 14px; border-radius: 14px; overflow-wrap: anywhere; }
   .me .bubble { background: var(--me); color: #fff; border-bottom-right-radius: 4px; white-space: pre-wrap; }
   .ai .bubble { background: var(--panel); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
-  .bubble p { margin: 0 0 8px; } .bubble p:last-child { margin: 0; }
+  .bubble p { margin: 0 0 10px; } .bubble > div > :last-child { margin-bottom: 0; }
+  .bubble h3 { font-size: 17px; margin: 16px 0 6px; } .bubble h4 { font-size: 15px; margin: 14px 0 6px; }
+  .bubble h3:first-child, .bubble h4:first-child { margin-top: 0; }
   .bubble pre { background: var(--code); padding: 10px; border-radius: 8px; overflow-x: auto; }
-  .bubble code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .bubble code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
   .bubble :not(pre) > code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
   .bubble a { color: var(--accent); }
-  .bubble ul, .bubble ol { margin: 0 0 8px; padding-left: 22px; }
-  .tool { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
-  .tool::before { content: "🔎 "; }
+  .bubble ul, .bubble ol { margin: 0 0 10px; padding-left: 22px; }
+  .bubble table { border-collapse: collapse; margin: 0 0 10px; font-size: 14px; display: block; overflow-x: auto; }
+  .bubble th, .bubble td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
+  .bubble th { background: #25282f; }
+  .bubble blockquote { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--line); color: var(--muted); }
+  .tools { font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+  .tools summary { cursor: pointer; }
+  .tool { margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details.think { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+  details.think summary { cursor: pointer; color: var(--purple); }
+  details.think div { white-space: pre-wrap; border-left: 2px solid var(--line); padding: 4px 0 4px 10px; margin-top: 6px;
+                      max-height: 300px; overflow-y: auto; }
   .typing { color: var(--muted); }
   .error { color: #ff8a8a; }
-  #empty { text-align: center; color: var(--muted); margin-top: 18vh; }
+  #empty { text-align: center; color: var(--muted); margin-top: 14vh; }
   #empty h2 { color: var(--text); font-weight: 600; margin-bottom: 6px; }
-  footer { border-top: 1px solid var(--line); padding: 14px 0 18px; }
+  #empty ul { text-align: left; display: table; margin: 14px auto 0; font-size: 14px; }
+  footer { border-top: 1px solid var(--line); padding: 10px 0 16px; }
+  .controls { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button, #think { background: var(--panel); color: var(--muted); border: none; padding: 6px 12px; font: inherit;
+                        font-size: 13px; cursor: pointer; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--green); color: #0b1f12; font-weight: 600; }
+  #think { border: 1px solid var(--line); border-radius: 10px; }
+  #think.on { background: var(--purple); color: #1d1030; border-color: var(--purple); font-weight: 600; }
+  #modehint { color: var(--muted); font-size: 12px; margin-left: 4px; }
   form { display: flex; gap: 10px; align-items: flex-end; }
   textarea { flex: 1; resize: none; background: var(--panel); color: var(--text); border: 1px solid var(--line);
              border-radius: 12px; padding: 12px 14px; font: inherit; max-height: 200px; outline: none; }
   textarea:focus { border-color: var(--accent); }
   #send { background: var(--accent); color: #0b1430; border: none; border-radius: 12px; padding: 12px 18px;
           font: inherit; font-weight: 600; cursor: pointer; }
-  #web { background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 12px;
-         padding: 12px 14px; font: inherit; cursor: pointer; white-space: nowrap; }
-  #web.on { color: #0b1430; background: #8fd6a8; border-color: #8fd6a8; font-weight: 600; }
   #send:disabled { opacity: .4; cursor: default; }
-  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; text-align: center; }
 </style>
 </head>
 <body>
@@ -62,143 +79,197 @@
   <button id="newchat" title="Start a new conversation">New chat</button>
 </header>
 <div id="banner"></div>
-<main id="chat"><div class="wrap" id="log">
-  <div id="empty"><h2>What do you want to know?</h2>Runs privately on your laptop and can search the web.</div>
-</div></main>
+<main id="chat"><div class="wrap" id="log"></div></main>
 <footer><div class="wrap">
+  <div class="controls">
+    <div class="seg" id="modes">
+      <button data-mode="auto" title="The AI decides when to search the web">Auto</button>
+      <button data-mode="web" title="Quick web search for every message">🌐 Web</button>
+      <button data-mode="research" title="Several searches, reads many pages, writes a detailed report">📚 Research</button>
+    </div>
+    <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
+    <span id="modehint"></span>
+  </div>
   <form id="form">
-    <button id="web" type="button" title="When on, it searches the internet for every message">🌐 Web</button>
     <textarea id="input" rows="1" placeholder="Message Local AI…" autofocus></textarea>
     <button id="send" type="submit">Send</button>
   </form>
-  <div class="hint" id="hint"></div>
 </div></footer>
 
 <script>
-const log = document.getElementById("log"), input = document.getElementById("input");
-const send = document.getElementById("send"), banner = document.getElementById("banner");
+const $ = id => document.getElementById(id);
+const log = $("log"), input = $("input"), send = $("send"), banner = $("banner");
 let busy = false;
-const webBtn = document.getElementById("web");
-let web = localStorage.getItem("web") === "1";
-function showWeb() {
-  webBtn.classList.toggle("on", web);
-  document.getElementById("hint").textContent = (web ? "Web ON: searches the internet for every message" :
-    "Web AUTO: the AI decides when to search") + " · Enter to send · Shift+Enter for a new line";
+const EMPTY = `<div id="empty"><h2>What do you want to know?</h2><div>Runs privately on your Mac.</div>
+  <ul><li><b>🌐 Web</b>: searches the internet for every message</li>
+  <li><b>📚 Research</b>: several searches, reads many pages, writes a detailed report</li>
+  <li><b>🧠 Deep think</b>: reasons step by step first. Slower, smarter</li></ul></div>`;
+log.innerHTML = EMPTY;
+
+// ----- mode + deep think (remembered between launches) -----
+let mode = localStorage.getItem("mode") || "auto";
+let think = localStorage.getItem("think") === "1";
+const HINTS = { auto: "The AI decides when to search", web: "Searches the web for every message",
+                research: "Detailed report from many web pages (takes a minute or two)" };
+function showControls() {
+  document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
+  $("think").classList.toggle("on", think);
+  $("modehint").textContent = HINTS[mode] + (think ? " · thinks first" : "");
 }
-webBtn.addEventListener("click", () => { web = !web; localStorage.setItem("web", web ? "1" : "0"); showWeb(); });
-showWeb();
+document.querySelectorAll("#modes button").forEach(b => b.addEventListener("click", () => {
+  mode = b.dataset.mode; localStorage.setItem("mode", mode); showControls(); input.focus();
+}));
+$("think").addEventListener("click", () => { think = !think; localStorage.setItem("think", think ? "1" : "0"); showControls(); input.focus(); });
+showControls();
 
+// ----- markdown -----
 function esc(s) { return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
-
-// Small markdown renderer: code blocks, inline code, bold, italics, links, lists, headings, paragraphs.
 function md(src) {
   src = src.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim();
   const blocks = [];
-  src = src.replace(/```[^\n]*\n?([\s\S]*?)(```|$)/g, (_, code) => { blocks.push(code); return `\u0000${blocks.length-1}\u0000`; });
+  src = src.replace(/```[^\n]*\n?([\s\S]*?)(```|$)/g, (_, code) => { blocks.push(code); return `\n\n\u0000${blocks.length-1}\u0000\n\n`; });
   const inline = t => esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)\]]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+  const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => inline(c.trim()));
   let html = "";
-  for (const para of src.split(/\n{2,}/)) {
-    const lines = para.split("\n");
+  // split into blocks at blank lines, and also before headings so "## Title\ntext" works
+  for (const para of src.replace(/\n(#{1,6}\s)/g, "\n\n$1").split(/\n{2,}/)) {
+    const lines = para.split("\n").filter(l => l.trim() !== "");
+    if (!lines.length) continue;
+    const first = lines[0];
     if (/^\u0000\d+\u0000$/.test(para.trim())) { html += para.trim(); continue; }
-    if (lines.every(l => /^\s*([-*]|\d+\.)\s+/.test(l))) {
-      const tag = /^\s*\d+\./.test(lines[0]) ? "ol" : "ul";
-      html += `<${tag}>` + lines.map(l => "<li>" + inline(l.replace(/^\s*([-*]|\d+\.)\s+/, "")) + "</li>").join("") + `</${tag}>`;
-    } else if (/^#{1,6}\s/.test(para)) {
-      html += "<p><strong>" + inline(para.replace(/^#+\s*/, "")) + "</strong></p>";
-    } else {
-      html += "<p>" + lines.map(inline).join("<br>") + "</p>";
+    const h = first.match(/^(#{1,6})\s+(.*)/);
+    if (h) {
+      html += (h[1].length <= 2 ? "<h3>" : "<h4>") + inline(h[2]) + (h[1].length <= 2 ? "</h3>" : "</h4>");
+      if (lines.length > 1) html += md(lines.slice(1).join("\n"));
+      continue;
     }
+    if (lines.length >= 2 && first.includes("|") && /^\s*\|?\s*:?-{2,}/.test(lines[1])) {
+      html += "<table><tr>" + cells(first).map(c => `<th>${c}</th>`).join("") + "</tr>" +
+        lines.slice(2).map(l => "<tr>" + cells(l).map(c => `<td>${c}</td>`).join("") + "</tr>").join("") + "</table>";
+      continue;
+    }
+    if (lines.every(l => /^\s*([-*+]|\d+[.)])\s+/.test(l))) {
+      const tag = /^\s*\d/.test(first) ? "ol" : "ul";
+      html += `<${tag}>` + lines.map(l => "<li>" + inline(l.replace(/^\s*([-*+]|\d+[.)])\s+/, "")) + "</li>").join("") + `</${tag}>`;
+      continue;
+    }
+    if (lines.every(l => l.startsWith(">"))) { html += "<blockquote>" + lines.map(l => inline(l.replace(/^>\s?/, ""))).join("<br>") + "</blockquote>"; continue; }
+    html += "<p>" + lines.map(inline).join("<br>") + "</p>";
   }
   return html.replace(/\u0000(\d+)\u0000/g, (_, i) => `<pre><code>${esc(blocks[i])}</code></pre>`);
 }
 
+// ----- chat -----
 function add(cls) {
-  document.getElementById("empty")?.remove();
+  $("empty")?.remove();
   const row = document.createElement("div"); row.className = "msg " + cls;
   const b = document.createElement("div"); b.className = "bubble"; row.appendChild(b);
   log.appendChild(row); return b;
 }
-const scroll = () => { const c = document.getElementById("chat"); c.scrollTop = c.scrollHeight; };
+const scroll = () => { const c = $("chat"); if (c.scrollHeight - c.scrollTop - c.clientHeight < 150) c.scrollTop = c.scrollHeight; };
 
-async function checkStatus() {
-  try {
-    const s = await (await fetch("/api/status")).json();
-    if (s.ok) { banner.style.display = "none"; loadModels(); }
-    else {
-      banner.textContent = s.problem; banner.style.display = "block"; loadModels();
-      if (s.code === "no_model") {
-        const btn = document.createElement("button"); btn.textContent = "Download it (about 2.5 GB)";
-        btn.onclick = downloadModel; banner.appendChild(btn);
-      }
-    }
-  } catch { banner.textContent = "The Local AI program isn't running. Start it again with the start script."; banner.style.display = "block"; }
+async function* ndjson(res) {
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
+  while (true) {
+    const {value, done} = await reader.read(); if (done) break;
+    buf += dec.decode(value, {stream: true}); let i;
+    while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line) yield JSON.parse(line); }
+  }
 }
 
 async function ask(text) {
   busy = true; send.disabled = true;
   add("me").textContent = text;
+  $("chat").scrollTop = $("chat").scrollHeight;
   const b = add("ai");
-  const tools = document.createElement("div"), body = document.createElement("div");
-  b.append(tools, body);
-  body.innerHTML = '<span class="typing">Thinking…</span>';
-  let answer = "";
+  const tools = document.createElement("details"); tools.className = "tools"; tools.open = true; tools.style.display = "none";
+  const toolSum = document.createElement("summary"); tools.appendChild(toolSum);
+  const thinkBox = document.createElement("details"); thinkBox.className = "think"; thinkBox.style.display = "none";
+  thinkBox.innerHTML = "<summary>Thinking…</summary><div></div>";
+  const body = document.createElement("div");
+  b.append(tools, thinkBox, body);
+  const status = t => body.innerHTML = `<span class="typing">${esc(t)}</span>`;
+  status(think ? "Thinking…" : "…");
+  let answer = "", thoughts = "", nSearch = 0, nRead = 0, started = Date.now(), thinkStart = 0;
+  const updateToolSum = () => toolSum.textContent = `🔎 ${nSearch} search${nSearch === 1 ? "" : "es"}` + (nRead ? `, read ${nRead} page${nRead === 1 ? "" : "s"}` : "");
   try {
-    const res = await fetch("/api/chat", { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({text, web}) });
-    const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
-    while (true) {
-      const {value, done} = await reader.read(); if (done) break;
-      buf += dec.decode(value, {stream: true});
-      let i;
-      while ((i = buf.indexOf("\n")) >= 0) {
-        const ev = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
-        if (ev.type === "token") { answer += ev.text; body.innerHTML = md(answer) || '<span class="typing">Thinking…</span>'; }
-        else if (ev.type === "tool") {
-          const t = document.createElement("div"); t.className = "tool";
-          t.textContent = ev.name === "web_search" ? `Searched: ${ev.args.query}` : ev.name === "fetch_page" ? `Read: ${ev.args.url}` : `Used ${ev.name}`;
-          tools.appendChild(t); answer = ""; body.innerHTML = '<span class="typing">Reading results…</span>';
-        }
-        else if (ev.type === "error") { body.innerHTML += `<p class="error">Error: ${esc(ev.text)}</p>`; }
-        scroll();
+    const res = await fetch("/api/chat", { method: "POST", headers: {"Content-Type": "application/json"},
+                                           body: JSON.stringify({text, mode, think}) });
+    for await (const ev of ndjson(res)) {
+      if (ev.type === "token") {
+        if (thoughts && !answer) { thinkBox.open = false; thinkBox.querySelector("summary").textContent = `Thought for ${Math.round((Date.now() - thinkStart) / 1000)}s (click to read)`; }
+        answer += ev.text; body.innerHTML = md(answer) || '<span class="typing">…</span>';
+      } else if (ev.type === "thinking") {
+        if (!thoughts) { thinkStart = Date.now(); thinkBox.style.display = ""; thinkBox.open = true; }
+        thoughts += ev.text; const d = thinkBox.querySelector("div"); d.textContent = thoughts; d.scrollTop = d.scrollHeight;
+        if (!answer) status("Thinking…");
+      } else if (ev.type === "stage") {
+        status(ev.text);
+      } else if (ev.type === "tool") {
+        tools.style.display = "";
+        const t = document.createElement("div"); t.className = "tool";
+        if (ev.name === "web_search") { nSearch++; t.textContent = `Searched: ${ev.args.query}`; }
+        else if (ev.name === "fetch_page") { nRead++; t.textContent = `Read: ${ev.args.url}`; }
+        else t.textContent = `Used ${ev.name}`;
+        tools.appendChild(t); updateToolSum();
+        if (mode === "auto") { answer = ""; status(ev.name === "fetch_page" ? "Reading…" : "Searching…"); }
+        else status(ev.name === "fetch_page" ? "Reading pages…" : "Searching…");
+      } else if (ev.type === "error") {
+        body.insertAdjacentHTML("beforeend", `<p class="error">${esc(ev.text)}</p>`);
       }
+      scroll();
     }
+    if (nSearch) tools.open = false;
   } catch (e) { body.innerHTML = `<p class="error">Couldn't reach the Local AI program. Is it still running?</p>`; }
   if (!answer && body.querySelector(".typing")) body.innerHTML = "<p class='typing'>(no answer)</p>";
   busy = false; send.disabled = false; input.focus();
 }
 
-document.getElementById("form").addEventListener("submit", e => {
+$("form").addEventListener("submit", e => {
   e.preventDefault(); const text = input.value.trim();
   if (!text || busy) return; input.value = ""; input.style.height = ""; ask(text);
 });
-input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("form").requestSubmit(); } });
+input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } });
 input.addEventListener("input", () => { input.style.height = ""; input.style.height = input.scrollHeight + "px"; });
-document.getElementById("newchat").addEventListener("click", async () => {
+$("newchat").addEventListener("click", async () => {
   if (busy) return; await fetch("/api/reset", {method: "POST"});
-  log.innerHTML = '<div id="empty"><h2>What do you want to know?</h2>Runs privately on your laptop and can search the web.</div>';
-  input.focus();
+  log.innerHTML = EMPTY; input.focus();
 });
-async function downloadModel() {
-  banner.textContent = "Starting download…";
-  const res = await fetch("/api/pull", {method: "POST"});
-  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = "";
-  while (true) {
-    const {value, done} = await reader.read(); if (done) break;
-    buf += dec.decode(value, {stream: true}); let i;
-    while ((i = buf.indexOf("\n")) >= 0) {
-      const p = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
-      if (p.status === "error") { banner.textContent = "Download failed: " + p.error; return; }
-      banner.textContent = p.total ? `Downloading the AI model… ${Math.floor(100 * p.completed / p.total)}% (keep this window open)`
-                                   : `Downloading the AI model… ${p.status}`;
-    }
-  }
-  checkStatus();
+
+// ----- status, model download, model picker -----
+let downloading = false;
+async function checkStatus() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    loadModels();
+    if (s.ok) { banner.style.display = "none"; return; }
+    banner.textContent = s.problem; banner.style.display = "block";
+    if (s.code === "no_model" && !downloading) downloadModel(s.problem);
+  } catch { banner.textContent = "The Local AI program isn't running. Quit and reopen the app."; banner.style.display = "block"; }
 }
-const modelSel = document.getElementById("model");
+async function downloadModel(label) {
+  downloading = true; send.disabled = true;
+  banner.innerHTML = `<span></span><div class="bar"><div></div></div>`;
+  const text = banner.querySelector("span"), bar = banner.querySelector(".bar div");
+  text.textContent = label;
+  try {
+    for await (const p of ndjson(await fetch("/api/pull", {method: "POST"}))) {
+      if (p.status === "error") { text.textContent = "Download failed: " + p.error + ". Quit and reopen the app to try again."; downloading = false; return; }
+      if (p.total) {
+        const pct = Math.floor(100 * p.completed / p.total);
+        text.textContent = `${label} ${pct}% of ${(p.total / 1e9).toFixed(1)} GB. Keep this window open.`;
+        bar.style.width = pct + "%";
+      }
+    }
+  } catch { text.textContent = "Download interrupted. Quit and reopen the app to try again."; downloading = false; return; }
+  downloading = false; send.disabled = false; checkStatus();
+}
+const modelSel = $("model");
 async function loadModels() {
   try {
     const m = await (await fetch("/api/models")).json();

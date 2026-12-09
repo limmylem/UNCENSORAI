@@ -1,7 +1,7 @@
 # Local AI: a private chat window on your laptop that can search the web
 
-Model: **huihui_ai/qwen3-abliterated:4b-instruct-2507-q4_K_M**, an "abliterated" Qwen3 4B with refusals removed
-(about 2.5 GB, runs on laptops with 8 GB of RAM or more).
+Model: picked automatically to suit your computer's memory, from 4B up to 30B uncensored
+("abliterated") Qwen3 models. See "Which model it uses" below.
 
 ## Mac app (easiest)
 1. Install **Ollama** from https://ollama.com/download/mac, drag it into Applications and open it once.
@@ -9,7 +9,7 @@ Model: **huihui_ai/qwen3-abliterated:4b-instruct-2507-q4_K_M**, an "abliterated"
 3. Click **Local-AI-Mac.zip** in the file list above, then the **download** button (↓). Unzip it and drag **Local AI** into Applications.
 4. The first time, **right-click Local AI and choose Open**. If macOS still blocks it, go to
    System Settings > Privacy & Security and click **Open Anyway**. (The app isn't signed by Apple.)
-5. First launch sets itself up (about a minute), then click **Download it** in the window to get the model (2.5 GB, once).
+5. First launch sets itself up (about a minute), then downloads the AI model inside the window (once).
 
 Problems? The log is at `~/Library/Application Support/Local AI/log.txt`.
 To rebuild the app from this code: `bash mac/build_app.sh`, then copy `dist/Local-AI-Mac.zip` to the top folder.
@@ -17,7 +17,7 @@ To rebuild the app from this code: `bash mac/build_app.sh`, then copy `dist/Loca
 ## Start it (any computer, without the app)
 **Windows:** double-click **`Start Local AI (Windows).bat`**.
 The first time, it may install Python and Ollama for you. When it says so, close the window and
-double-click the file again. Then it downloads the model (about 2.5 GB, once) and opens the chat window
+double-click the file again. Then it downloads the model (once) and opens the chat window
 in your browser.
 
 **Mac:** install Ollama from https://ollama.com/download and Python from https://www.python.org/downloads,
@@ -30,19 +30,28 @@ while you chat, and close it to stop the AI.
 
 ## Using it
 - Type and press **Enter**. Use **Shift+Enter** for a new line.
-- **🌐 Web button:** when it is green, the AI searches the internet and reads the top 2 pages for every message.
-  When it is off, the AI decides for itself when to search. Small models often skip searching, so turn it on
-  for news, prices, recent events or anything after the model was made.
-- When it searches the web, it shows "🔎 Searched: …" above the answer.
-- **New chat** clears the conversation.
+- **Auto / 🌐 Web / 📚 Research** (above the message box):
+  - **Auto**: the AI decides when to search the web.
+  - **Web**: a quick search and read of the top 3 pages for every message.
+  - **Research**: it plans several searches, reads up to 8 pages and writes a detailed report with
+    headings, tables and numbered sources. Takes a minute or two.
+- **🧠 Deep think**: the AI reasons step by step before answering. Slower, but better for hard questions.
+  Click "Thought for …s" above an answer to read its reasoning.
+- **New chat** clears the conversation. The dropdown at the top switches between downloaded models.
 - Prefer the terminal? Run `python assistant.py`.
 
-## Changing the model
-Use the dropdown at the top of the chat window to switch between models you've downloaded.
-To download another: `ollama pull <model name>`. To make it the default, put its name in `config.json`.
-Edit `config.json` and change `"model"`, then run `ollama pull <model name>`.
-For less-restricted models, search https://ollama.com/search for `abliterated` and pick one marked **tools**.
-With more RAM, try `qwen3:8b` (16 GB) or `qwen3:14b` (32 GB). Set `"think": true` for slower, more careful answers.
+## Which model it uses
+With `"model": "auto"` in `config.json` (the default), the app picks the smartest uncensored
+(abliterated) Qwen3 model that fits your computer's memory, and downloads it on first launch:
+
+| Memory (RAM) | Model | Download |
+|---|---|---|
+| under 12 GB | `huihui_ai/qwen3-abliterated:4b` | 2.5 GB |
+| 12–21 GB | `huihui_ai/qwen3-abliterated:8b` | 5 GB |
+| 22–29 GB | `huihui_ai/qwen3-abliterated:14b` | 9 GB |
+| 30 GB+ | `huihui_ai/qwen3-abliterated:30b` | 19 GB |
+
+To force a specific model, put its name in `"model"` in `config.json`.
 
 ## Adding features
 Put a new `.py` file in `tools/` with a `TOOL` description and a `run()` function (copy `tools/fetch_page.py`).
