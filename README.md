@@ -6,13 +6,13 @@ Model: **huihui_ai/qwen3-abliterated:4b-instruct-2507-q4_K_M**, an "abliterated"
 ## Mac app (easiest)
 1. Install **Ollama** from https://ollama.com/download/mac, drag it into Applications and open it once.
 2. Install **Python 3** from https://www.python.org/downloads/macos/ if you don't have it.
-3. Download **Local-AI-Mac.zip** from this repository's Releases page, unzip it and drag **Local AI** into Applications.
+3. Click **Local-AI-Mac.zip** in the file list above, then the **download** button (↓). Unzip it and drag **Local AI** into Applications.
 4. The first time, **right-click Local AI and choose Open**. If macOS still blocks it, go to
    System Settings > Privacy & Security and click **Open Anyway**. (The app isn't signed by Apple.)
 5. First launch sets itself up (about a minute), then click **Download it** in the window to get the model (2.5 GB, once).
 
 Problems? The log is at `~/Library/Application Support/Local AI/log.txt`.
-To rebuild the app from this code: `bash mac/build_app.sh`.
+To rebuild the app from this code: `bash mac/build_app.sh`, then copy `dist/Local-AI-Mac.zip` to the top folder.
 
 ## Start it (any computer, without the app)
 **Windows:** double-click **`Start Local AI (Windows).bat`**.
