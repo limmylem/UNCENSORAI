@@ -18,6 +18,7 @@ import coderun
 import docs
 import files
 import library
+import macapps
 import memory
 import pictures
 import settings
@@ -34,6 +35,9 @@ VOICE_HINT = ("This is a spoken conversation: your reply will be read aloud. Ans
 CODE_HINT = ("For calculations, statistics, dates or anything with numbers, and for analysing attached data files "
              "or making charts, use the run_python tool rather than working it out in your head.")
 
+FACTS_SCHEMA = {"type": "object", "properties": {"facts": {"type": "array", "items": {"type": "string"}}},
+                "required": ["facts"]}
+PERSONAL = re.compile(r"\b(i|i'm|im|i've|i'd|i'll|my|mine|we|we're|our|me)\b", re.I)
 PICTURE_SCHEMA = {
     "type": "object",
     "properties": {"prompt": {"type": "string"}, "shape": {"type": "string", "enum": ["square", "wide", "tall"]}},
@@ -96,7 +100,7 @@ class Brain:
         # can this model look at pictures itself? (Qwen3.5 can; older models use the separate picture model)
         self.vision = bool(entry.get("vision")) if entry else ("qwen3.5" in name or "-vl" in name)
 
-    def system_message(self, st, persona=None, project=None, code=False, voice=False):
+    def system_message(self, st, persona=None, project=None, code=False, voice=False, summary=None):
         """Instructions for the model: personality (or persona) + answer length + project + memory + date."""
         if persona:
             parts = [settings.BASE_RULES, persona["prompt"], SEARCH_HINT]
@@ -117,7 +121,10 @@ class Brain:
             if facts:
                 parts.append("Things the user has asked you to remember (in their words; \"I\" and \"my\" mean the "
                              "user). Use them naturally when relevant; don't recite them:\n" + "\n".join(f"- {m['text']}" for m in facts))
-        parts.append(f"Today's date is {datetime.date.today().strftime('%A %d %B %Y')}.")
+        now = datetime.datetime.now()
+        parts.append(f"Today is {now.strftime('%A %d %B %Y')} and the time is {now.strftime('%H:%M')}.")
+        if summary:
+            parts.append("Summary of the earlier part of this conversation (older messages aren't shown):\n" + summary)
         return {"role": "system", "content": "\n\n".join(parts)}
 
     def status(self):
@@ -161,6 +168,62 @@ class Brain:
                 if pct != last:
                     last = pct
                     yield {"type": "stage", "text": f"Downloading the picture model… {pct}% of {p.total / 1e9:.1f} GB (once)"}
+
+    # ---------- long chats and learning ----------
+    def fit_history(self, history, summary, context_length):
+        """The recent messages that fit, plus a summary of older ones (made, or updated, when needed).
+        Yields a 'summary' event when the summary changes. Returns (recent_turns, summary_text)."""
+        budget = int(context_length * 3 * 0.22)
+        covered = summary["upto"] if summary and summary.get("upto", 0) <= len(history) else 0
+        text = summary["text"] if covered else ""
+        sizes = [len(t.get("content") or "") for t in history]
+        if sum(sizes[covered:]) <= budget:
+            return history[covered:], text
+        keep, used = len(history), 0  # keep about half the budget, so this isn't needed again for a while
+        while keep > covered and used + sizes[keep - 1] <= budget // 2:
+            keep -= 1
+            used += sizes[keep]
+        keep = max(keep, min(len(history), covered + 1))
+        yield {"type": "stage", "text": "Catching up on this long chat…"}
+        lines, room = [], int(context_length * 3 * 0.6)
+        for t in history[covered:keep]:
+            line = ("User: " if t["role"] == "user" else "You: ") + (t.get("content") or "")[:2500]
+            room -= len(line)
+            if room < 0:
+                break
+            lines.append(line)
+        try:
+            r = self.client.chat(model=self.model, think=False, keep_alive=KEEP_LOADED,
+                                 options={"num_ctx": context_length, "temperature": 0.2},
+                                 messages=[{"role": "user", "content": (
+                                     "Summarise this conversation for your own memory, so you can carry on it later "
+                                     "without the full text. Keep: what the user wants, key facts, names, numbers, "
+                                     "decisions, things you promised or produced, and anything still open. Up to 250 "
+                                     "words, plain bullet points.\n\n"
+                                     + (f"Summary of even earlier messages:\n{text}\n\n" if text else "")
+                                     + "Conversation:\n" + "\n\n".join(lines))}])
+            text = r.message.content.strip()
+            yield {"type": "summary", "upto": keep, "text": text}
+        except Exception as e:
+            print("summary failed:", e)
+        return history[keep:], text
+
+    def learn(self, user_text):
+        """Facts worth remembering that the user said about themselves (for 'learn about me automatically')."""
+        known = "\n".join("- " + m["text"] for m in memory.all_items()) or "(nothing yet)"
+        r = self.client.chat(
+            model=self.model, think=False, keep_alive=KEEP_LOADED, format=FACTS_SCHEMA,
+            options={"num_ctx": 4096, "temperature": 0.1},
+            messages=[{"role": "system", "content": (
+                "You decide what to remember about the user. From their message, list lasting personal facts "
+                "they state about themselves that would help in future chats: name, where they live, job, "
+                "family, pets, car, health, preferences, likes and dislikes, ongoing projects, important dates. "
+                "Write each as a short sentence starting with 'I' or 'My' (from the user's point of view). Skip "
+                "questions, one-off requests, temporary situations, opinions about the topic being discussed, "
+                "and anything already known. Usually there is nothing: return an empty list.\n\nAlready known:\n"
+                + known)}, {"role": "user", "content": user_text[:3000]}])
+        facts = json.loads(r.message.content).get("facts", [])
+        return [f for f in facts if isinstance(f, str) and 6 < len(f) < 200][:3]
 
     # ---------- pictures ----------
     def picture_prompt(self, text, history):
@@ -371,7 +434,7 @@ class Brain:
         return (r["output"] or "(The code printed nothing.)") + charts
 
     def ask(self, history, text, mode="auto", think=False, attachments=None, persona=None, project=None,
-            approve=None, voice=False):
+            approve=None, voice=False, summary=None):
         """Run one user turn. history: earlier turns of this chat, as [{'role', 'content'}, ...].
         mode: 'auto' (the model decides when to search), 'web' (quick search first)
         or 'research' (several searches, many pages, long report). Yields events for the window:
@@ -452,8 +515,10 @@ class Brain:
                 content = (f"The user has attached these files. Use them to answer, and say which page or part "
                            f"you're drawing on when it helps.\n\n{block}\n\n---\n{content}")
 
-        messages = [self.system_message(st, persona, project, allow_code and use_tools and not images, voice)]
-        messages += [{"role": t["role"], "content": t["content"]} for t in history[-40:] if t.get("content")]
+        recent, summary_text = yield from self.fit_history(history, summary, context_length)
+        messages = [self.system_message(st, persona, project, allow_code and use_tools and not images, voice,
+                                        summary_text)]
+        messages += [{"role": t["role"], "content": t["content"]} for t in recent if t.get("content")]
         if images:
             content = (f"(The user has shared {len(images)} picture{'s' if len(images) > 1 else ''} in this chat, "
                        f"attached to this message.)\n\n{content}")
@@ -505,6 +570,23 @@ class Brain:
                         pic = yield from self.make_picture(args.get("prompt") or text, args.get("shape", "square"))
                         result = ("The picture was made and is shown to the user above your reply. Reply in one "
                                   "short sentence; don't describe it at length." if pic else "Making the picture failed.")
+                        messages.append({"role": "tool", "content": result, "tool_name": name})
+                        continue
+                    if name in ("add_reminder", "add_event"):
+                        yield {"type": "tool", "name": name, "args": args}
+                        try:
+                            if name == "add_reminder":
+                                card = macapps.add_reminder(args.get("title", "Reminder"), args.get("due"),
+                                                            args.get("notes", ""), args.get("list", ""))
+                            else:
+                                card = macapps.add_event(args.get("title", "Event"), args.get("start"), args.get("end"),
+                                                         args.get("location", ""), args.get("notes", ""),
+                                                         args.get("calendar", ""))
+                            yield {"type": "added", **card}
+                            result = f"Done: added to {card['where']}" + (f" for {card['when']}" if card["when"] else "") + "."
+                        except Exception as e:
+                            result = f"Couldn't add it: {e}"
+                            yield {"type": "note", "text": str(e)}
                         messages.append({"role": "tool", "content": result, "tool_name": name})
                         continue
                     if name == "save_file":

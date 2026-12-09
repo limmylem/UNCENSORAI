@@ -11,6 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import backup
 import briefing
 import chats
 import docs
@@ -23,7 +24,7 @@ import pictures
 import projects
 import settings
 import voice
-from brain import CONFIG, HERE, Brain
+from brain import CONFIG, HERE, PERSONAL, Brain
 
 brain = Brain()
 lock = threading.Lock()        # one answer at a time
@@ -33,8 +34,9 @@ threading.Thread(target=brain.warm_up, daemon=True).start()
 PAGE = (HERE / "ui" / "index.html").read_bytes()
 VERSION = (HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() else "dev"
 pick_folder_hook = None        # set by the Mac app: shows a "choose folder" window, returns a path or None
+pick_file_hook = None          # same, for choosing a backup .zip
 # things a phone may not do: they act on the Mac itself (microphone, speakers, Finder, downloads, models, phone settings)
-MAC_ONLY = ("/api/phone", "/api/voice/", "/api/speak", "/api/pick_folder", "/api/open", "/api/library/add",
+MAC_ONLY = ("/api/phone", "/api/voice/", "/api/speak", "/api/pick_folder", "/api/open", "/api/library/add", "/api/backup",
             "/api/library/remove", "/api/model/delete", "/api/pull", "/api/export")
 
 
@@ -61,6 +63,16 @@ def pick_folder():
     if sys.platform == "darwin":
         r = subprocess.run(["osascript", "-e", 'POSIX path of (choose folder with prompt "Choose a folder for '
                             'Local AI to search")'], capture_output=True, text=True)
+        return r.stdout.strip() or None
+    return None
+
+
+def pick_file():
+    if pick_file_hook:
+        return pick_file_hook()
+    if sys.platform == "darwin":
+        r = subprocess.run(["osascript", "-e", 'POSIX path of (choose file with prompt "Choose a Local AI backup '
+                            '(.zip)" of type {"zip", "public.zip-archive"})'], capture_output=True, text=True)
         return r.stdout.strip() or None
     return None
 
@@ -157,6 +169,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(chats.search(q))
         elif self.path == "/api/library":
             self.send_json(library.folders())
+        elif self.path == "/api/backup":
+            self.send_json({"last": backup.last(), "where": backup.where()})
         elif self.path == "/api/briefing":
             self.send_json(briefing.latest())
         elif self.path.startswith("/api/download?"):
@@ -258,6 +272,23 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/briefing/run":
             run_briefing_now()
             self.send_json({"ok": True})
+        elif self.path == "/api/backup/create":
+            try:
+                path = backup.create()
+                self.send_json({"ok": True, "path": str(path), "name": path.name})
+            except Exception as e:
+                self.send_json({"error": f"Backup failed ({e})."}, 500)
+        elif self.path == "/api/backup/restore":
+            path = pick_file()
+            if not path:
+                self.send_json({"cancelled": True})
+                return
+            try:
+                with lock:
+                    n = backup.restore(path)
+                self.send_json({"ok": True, "files": n})
+            except Exception as e:
+                self.send_json({"error": f"Couldn't restore it ({e})."}, 400)
         elif self.path == "/api/pick_folder":
             self.send_json({"path": pick_folder()})
         elif self.path == "/api/library/add":
@@ -406,6 +437,10 @@ class Handler(BaseHTTPRequestHandler):
         turns.append(user_turn)
         project = projects.get(chat.get("project_id"))
         persona = next((p for p in settings.get()["personas"] if p["id"] == data.get("persona")), None)
+        summary = chat.get("summary")
+        if summary and summary.get("upto", 0) > len(history):  # an edit removed summarised messages
+            chat.pop("summary", None)
+            summary = None
         reply = {"role": "assistant", "content": "", "thinking": "", "tools": [], "mode": mode, "code": [],
                  "found": [], "saved": [], "pictures": []}
         if persona:
@@ -426,7 +461,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.read_links(text, user_turn, reply)
                 chat_files = (project["files"] if project else []) + [f for t in turns for f in t.get("attachments", [])]
                 events = brain.ask(history, text, mode, think, chat_files, persona, project, approve,
-                                   bool(data.get("voice")))
+                                   bool(data.get("voice")), summary)
                 for ev in events:
                     if stop.is_set():
                         reply["stopped"] = True
@@ -447,6 +482,11 @@ class Handler(BaseHTTPRequestHandler):
                     elif kind == "picture":
                         reply["pictures"].append({k: ev[k] for k in ("id", "prompt", "path", "shape")})
                         reply["picture_prompt"] = ev["prompt"]
+                    elif kind == "summary":
+                        chat["summary"] = {"upto": ev["upto"], "text": ev["text"]}
+                        continue
+                    elif kind == "added":
+                        reply.setdefault("added", []).append({k: ev[k] for k in ("kind", "title", "when", "where")})
                     elif kind == "note":
                         reply.setdefault("notes", []).append(ev["text"])
                     elif kind == "saved":
@@ -465,6 +505,8 @@ class Handler(BaseHTTPRequestHandler):
                     events.close()
                 turns.append(reply)
                 chats.save(chat)
+        if not reply.get("stopped") and not reply.get("error"):
+            learn_later(text)
 
 
 # ---------- read aloud (Mac voices) ----------
@@ -585,6 +627,34 @@ def stop_phone():
         threading.Thread(target=lambda: (server.shutdown(), server.server_close()), daemon=True).start()
 
 
+def learn_later(text):
+    """'Learn about me automatically': after an answer, look for lasting facts the user said about themselves."""
+    st = settings.get()
+    if not (st.get("auto_memory", True) and st["use_memory"]) or len(text.split()) < 4 or not PERSONAL.search(text) \
+            or memory.explicit_request(text):
+        return
+
+    def work():
+        if not lock.acquire(timeout=1):  # busy with another answer: skip this time
+            return
+        try:
+            for fact in brain.learn(text):
+                memory.add(fact, learned=True)
+        except Exception as e:
+            print("learning:", e)
+        finally:
+            lock.release()
+    threading.Thread(target=work, daemon=True).start()
+
+
+def auto_backup():
+    if backup.auto_due():
+        try:
+            backup.create(auto=True)
+        except Exception as e:
+            print("backup:", e)
+
+
 def run_briefing_now():
     threading.Thread(target=briefing.run, args=(brain, lock), daemon=True).start()
 
@@ -592,6 +662,7 @@ def run_briefing_now():
 def start_background():
     """Called once at launch: phone access (if on), the daily briefing clock, and refreshing 'My files'."""
     briefing.scheduler(brain, lock)
+    threading.Timer(90, auto_backup).start()
     if phone.enabled():
         start_phone()
     if library.folders():

@@ -15,7 +15,7 @@ def all_items():
     return read_json("memory.json", [])
 
 
-def add(text):
+def add(text, learned=False):
     text = " ".join(str(text).split())[:300].rstrip(".")
     if not text:
         return None
@@ -24,6 +24,8 @@ def add(text):
     if any(i["text"].lower() == text.lower() for i in items):
         return None
     item = {"id": uuid.uuid4().hex[:12], "text": text, "created": time.time()}
+    if learned:
+        item["learned"] = True
     items = (items + [item])[-MAX_ITEMS:]
     write_json("memory.json", items)
     return item

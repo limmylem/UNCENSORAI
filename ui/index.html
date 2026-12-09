@@ -424,10 +424,20 @@
 
   <h3>Memory</h3>
   <label class="switch"><input type="checkbox" id="usemem"> Remember things about me across chats</label>
+  <label class="switch" style="margin-top:6px"><input type="checkbox" id="automem"> Learn about me automatically from what I say (you can delete anything here)</label>
   <p class="help" style="margin-top:6px">Say "remember that …" in any chat, or add facts here. The AI sees these in every chat.</p>
   <ul id="memlist"></ul>
   <div class="row"><input type="text" id="memnew" placeholder="e.g. My name is Sam and I live in Manchester"><button class="pbtn" id="memadd">Add</button></div>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button class="pbtn danger" id="memclear">Forget everything</button></div>
+
+  <div class="maconly">
+  <h3>💾 Backup</h3>
+  <p class="help">Saves your chats, files, memory and settings in one file, in <b id="backupwhere">iCloud Drive</b>.
+    <span id="backuplast"></span></p>
+  <label class="switch"><input type="checkbox" id="autobackup"> Back up automatically every week (keeps the last 5)</label>
+  <div class="row" style="margin-top:8px"><button class="pbtn" id="backupnow">Back up now</button>
+    <button class="pbtn" id="restore">Restore from a backup…</button></div>
+  </div>
 
   <div class="foot"><button class="pbtn" id="cancelset">Cancel</button><button class="pbtn primary" id="saveset">Save</button></div>
 </div></div>
@@ -670,6 +680,13 @@ function aiView(turn, isLast) {
     b.appendChild(f);
   }
   for (const x of turn.saved || []) b.appendChild(savedCard(x));
+  for (const a of turn.added || []) {
+    const c = document.createElement("div"); c.className = "savedcard";
+    c.innerHTML = `<span>${a.kind === "event" ? "📅" : "☑️"}</span><b></b><small style="color:var(--muted)"></small>`;
+    c.querySelector("b").textContent = a.title;
+    c.querySelector("small").textContent = [a.when, "added to " + a.where].filter(Boolean).join(" · ");
+    b.appendChild(c);
+  }
   for (const pic of turn.pictures || []) {
     const box = document.createElement("div"); box.className = "genpic";
     const img = document.createElement("img"); img.src = "/api/file/" + pic.id; img.alt = pic.prompt; img.title = pic.prompt;
@@ -877,6 +894,7 @@ async function askAI(extra, shownFiles) {
       else if (ev.type === "found") turn.found = ev.files;
       else if (ev.type === "picture") (turn.pictures = turn.pictures || []).push(ev);
       else if (ev.type === "note") (turn.notes = turn.notes || []).push(ev.text);
+      else if (ev.type === "added") (turn.added = turn.added || []).push(ev);
       else if (ev.type === "attached") { const u = turns[turns.length - 2]; if (u && u.role === "user") { u.attachments = ev.files; render(); } }
       else if (ev.type === "saved") (turn.saved = turn.saved || []).push(ev);
       else if (ev.type === "approve") { turn.code.push({id: ev.id, code: ev.code, waiting: true}); turn.stage = "Waiting for you to run or skip the code…"; }
@@ -1066,7 +1084,8 @@ function drawMemory(items) {
   if (!items.length) ul.innerHTML = '<li style="color:var(--muted)"><span>Nothing remembered yet.</span></li>';
   for (const m of items) {
     const li = document.createElement("li"); li.innerHTML = "<span></span>";
-    li.querySelector("span").textContent = m.text;
+    li.querySelector("span").textContent = m.text + (m.learned ? "  ✨" : "");
+    if (m.learned) li.title = "Learned automatically";
     li.appendChild(button("✕", async () => drawMemory(await (await fetch("/api/memory/delete", {method: "POST", body: JSON.stringify({id: m.id})})).json()), "Forget this"));
     ul.appendChild(li);
   }
@@ -1081,6 +1100,8 @@ async function openSettings() {
   $("allowcode").checked = prefs.allow_code;
   $("quickkey").checked = prefs.quick_key !== false;
   $("menubar").checked = prefs.menu_bar !== false;
+  $("automem").checked = prefs.auto_memory !== false; $("autobackup").checked = prefs.auto_backup !== false;
+  if (!remote()) drawBackup();
   const br = prefs.briefing || {};
   $("brief_on").checked = !!br.enabled; $("brief_time").value = br.time || "07:30";
   $("brief_topics").value = br.topics || ""; $("brief_loc").value = br.location || "";
@@ -1090,6 +1111,29 @@ async function openSettings() {
   $("settings").classList.add("open");
   drawFolders(); drawModels(); if (!remote()) drawPhone();
 }
+
+// ---------- backup ----------
+async function drawBackup() {
+  const b = await (await fetch("/api/backup")).json();
+  $("backupwhere").textContent = b.where;
+  $("backuplast").textContent = b.last ? "Last backup: " + new Date(b.last * 1000).toLocaleString() + "." : "No backup yet.";
+}
+$("backupnow").onclick = async () => {
+  $("backupnow").textContent = "Backing up…";
+  const r = await (await fetch("/api/backup/create", {method: "POST"})).json();
+  $("backupnow").textContent = "Back up now";
+  if (r.error) alertBanner(r.error); else { alertBanner("Backed up: " + r.name); drawBackup(); }
+};
+$("restore").onclick = async () => {
+  const b = $("restore");
+  if (b.textContent !== "Click again: this replaces your current chats") { b.textContent = "Click again: this replaces your current chats"; return; }
+  b.textContent = "Restore from a backup…";
+  const r = await (await fetch("/api/backup/restore", {method: "POST"})).json();
+  if (r.cancelled) return;
+  if (r.error) return alertBanner(r.error);
+  alertBanner("Restored. (Your chats from before were backed up first, just in case.)");
+  setTimeout(() => location.reload(), 1500);
+};
 
 // ---------- daily briefing ----------
 function briefingForm() {
@@ -1219,7 +1263,7 @@ $("saveset").onclick = async () => {
   prefs = {...prefs, ...await (await fetch("/api/settings", {method: "POST", body: JSON.stringify({
     answer_length: chosen("lengths"), default_mode: chosen("defmode"), temperature: +$("temp").value,
     system_prompt: p === prefs.default_system_prompt ? "" : p, use_memory: $("usemem").checked,
-    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, menu_bar: $("menubar").checked, briefing: briefingForm(), theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
+    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, menu_bar: $("menubar").checked, auto_memory: $("automem").checked, auto_backup: $("autobackup").checked, briefing: briefingForm(), theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
   fillPersonas(); applyTheme(prefs.theme);
   $("settings").classList.remove("open");
 };

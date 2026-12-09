@@ -74,6 +74,13 @@ while you chat, and close it to stop the AI.
   so you can keep asking about it. Long videos work too.
 - **📷 Text in photos and scans:** pictures you attach (screenshots, receipts, letters, iPhone HEIC photos) and
   scanned PDFs are read with your Mac's built-in text recognition, offline.
+- **📅 Reminders and Calendar:** "remind me to call the garage Friday at 10", "put dentist on Tuesday at 3pm in my
+  calendar", "what's on my calendar this week?". Reminders and events go into your Mac's own Reminders and Calendar
+  apps, so they show up on your iPhone too. The first time, macOS asks to let Local AI control Reminders/Calendar:
+  click OK. (If it never asks, download the latest app once.)
+- **💾 Backup:** Settings > Backup saves your chats, files, memory and settings in one file in iCloud Drive (or
+  Downloads if iCloud Drive is off), automatically every week. **Restore from a backup…** brings them back, e.g.
+  on a new Mac.
 - **☀️ Daily briefing:** in Settings, choose a time, your topics (for example "UK news, Premier League, AI")
   and your town for the weather. Every day the AI reads the latest news and writes you a short briefing in the
   **☀️ Daily briefings** project, with a Mac notification. If the Mac is asleep at that time, it's written when
@@ -81,7 +88,9 @@ while you chat, and close it to stop the AI.
 - **✨ Menu bar icon:** Local AI puts an icon in the Mac's menu bar (top right) with Show, New chat, Daily
   briefing and Quit. Turn it off in Settings.
 - **🗑️ Models:** Settings > Models lists the downloaded AI models with their sizes; delete ones you don't use.
-- **💾 Memory:** say "remember that …" in any chat and it's remembered in every future chat.
+- **💾 Memory:** say "remember that …" in any chat and it's remembered in every future chat. It also picks up
+  facts you mention about yourself (marked ✨ in Settings > Memory, where you can delete them or turn this off).
+  Very long chats stay on track: older messages are summarised so the AI doesn't forget what you were doing.
 - **📁 Projects** (in the sidebar): group chats into folders. Each project has its own instructions and files that
   every chat in it knows about, for example your car's manual in a "Car" project.
 - **🎭 Personas** (menu next to the message box): switch between saved personalities like "Blunt expert" or
@@ -129,7 +138,7 @@ It loads automatically the next time you start the AI.
 - `tools/`: the AI's abilities (web search, reading pages, saving files, searching your files)
 - `library.py`: the My files search index; `docs.py`: Word/Excel saving; `phone.py`: phone access;
   `briefing.py`: the daily briefing; `pictures.py`: making pictures; `links.py`: YouTube/web links;
-  `ocr.py`: text in photos and scans
+  `ocr.py`: text in photos and scans; `macapps.py`: Reminders and Calendar; `backup.py`: backups
 - `config.json`: settings
 
 ## Releasing an update

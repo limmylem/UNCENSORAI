@@ -130,6 +130,11 @@ def main():
         r = window.create_file_dialog(webview.FOLDER_DIALOG)
         return (r[0] if isinstance(r, (list, tuple)) else r) if r else None
     app.pick_folder_hook = pick
+
+    def pick_zip():
+        r = window.create_file_dialog(webview.OPEN_DIALOG, file_types=("Local AI backup (*.zip)",))
+        return (r[0] if isinstance(r, (list, tuple)) else r) if r else None
+    app.pick_file_hook = pick_zip
     webview.start(setup_mac, window)
 
 

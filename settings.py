@@ -22,6 +22,8 @@ DEFAULTS = {
     "theme": "dark",              # dark, light or system
     "quick_key": True,            # Option+Space brings Local AI to the front (Mac)
     "menu_bar": True,             # a Local AI icon in the Mac's menu bar
+    "auto_memory": True,          # pick up facts about the user without being asked
+    "auto_backup": True,          # weekly backup to iCloud Drive (or Downloads)
     "briefing": {"enabled": False, "time": "07:30", "topics": "World news, UK news, Technology",
                  "location": ""},
     "personas": [
@@ -64,6 +66,9 @@ def update(changes):
         s["allow_code"] = changes["allow_code"]
     if isinstance(changes.get("quick_key"), bool):
         s["quick_key"] = changes["quick_key"]
+    for key in ("auto_memory", "auto_backup"):
+        if isinstance(changes.get(key), bool):
+            s[key] = changes[key]
     if isinstance(changes.get("menu_bar"), bool):
         s["menu_bar"] = changes["menu_bar"]
     if isinstance(changes.get("briefing"), dict):
