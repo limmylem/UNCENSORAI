@@ -23,6 +23,8 @@ CONFIG = json.loads((HERE / "config.json").read_text())
 KEEP_LOADED = "30m"  # keep the model in memory between messages so answers start quickly
 SEARCH_HINT = ("When a question needs current or factual information you are unsure about, use the web_search "
                "tool, then fetch_page to read the most relevant results, and cite the URLs you used.")
+VOICE_HINT = ("This is a spoken conversation: your reply will be read aloud. Answer in a few natural spoken "
+              "sentences, like talking to a friend. No markdown, lists, tables, links or emoji.")
 CODE_HINT = ("For calculations, statistics, dates or anything with numbers, and for analysing attached data files "
              "or making charts, use the run_python tool rather than working it out in your head.")
 
@@ -76,13 +78,13 @@ class Brain:
         self.context_length = entry["context_length"] if entry else CONFIG["context_length"]
         self.size_gb = entry["size_gb"] if entry else None
 
-    def system_message(self, st, persona=None, project=None, code=False):
+    def system_message(self, st, persona=None, project=None, code=False, voice=False):
         """Instructions for the model: personality (or persona) + answer length + project + memory + date."""
         if persona:
             parts = [settings.BASE_RULES, persona["prompt"], SEARCH_HINT]
         else:
             parts = [st["system_prompt"] or CONFIG["system_prompt"]]
-        parts.append(settings.LENGTHS[st["answer_length"]])
+        parts.append(VOICE_HINT if voice else settings.LENGTHS[st["answer_length"]])
         if code:
             parts.append(CODE_HINT)
         if project:
@@ -242,7 +244,7 @@ class Brain:
         return (r["output"] or "(The code printed nothing.)") + charts
 
     def ask(self, history, text, mode="auto", think=False, attachments=None, persona=None, project=None,
-            approve=None):
+            approve=None, voice=False):
         """Run one user turn. history: earlier turns of this chat, as [{'role', 'content'}, ...].
         mode: 'auto' (the model decides when to search), 'web' (quick search first)
         or 'research' (several searches, many pages, long report). Yields events for the window:
@@ -303,7 +305,7 @@ class Brain:
                 content = (f"The user has attached these files. Use them to answer, and say which page or part "
                            f"you're drawing on when it helps.\n\n{block}\n\n---\n{content}")
 
-        messages = [self.system_message(st, persona, project, allow_code and use_tools and not images)]
+        messages = [self.system_message(st, persona, project, allow_code and use_tools and not images, voice)]
         messages += [{"role": t["role"], "content": t["content"]} for t in history[-40:] if t.get("content")]
         if images:
             content = (f"(The user has shared {len(images)} picture{'s' if len(images) > 1 else ''} in this chat, "

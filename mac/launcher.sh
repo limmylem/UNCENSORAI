@@ -81,4 +81,5 @@ fi
 
 # 5. Open the app window (chats are saved in ~/Library/Application Support/Local AI/chats)
 export LOCALAI_DATA="$DATA"
+export LOCALAI_BUNDLE="$(cd "$RES/.." && cd .. && pwd)"   # the .app, so voice can check its microphone permission
 cd "$APPDIR" && exec "$VENV/bin/python" desktop.py

@@ -5,12 +5,13 @@
   <key>CFBundleName</key><string>Local AI</string>
   <key>CFBundleDisplayName</key><string>Local AI</string>
   <key>CFBundleIdentifier</key><string>io.github.limmylem.localai</string>
-  <key>CFBundleVersion</key><string>6</string>
-  <key>CFBundleShortVersionString</key><string>6</string>
+  <key>CFBundleVersion</key><string>7</string>
+  <key>CFBundleShortVersionString</key><string>7</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>Local AI</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key><string>Local AI listens when you use voice chat or the microphone button. Audio is turned into text on your Mac and never leaves it.</string>
 </dict>
 </plist>

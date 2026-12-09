@@ -20,6 +20,7 @@ DEFAULTS = {
     "use_memory": True,
     "allow_code": True,           # the AI may offer to run Python (always asks first)
     "theme": "dark",              # dark, light or system
+    "quick_key": True,            # Option+Space brings Local AI to the front (Mac)
     "personas": [
         {"id": "blunt", "name": "Blunt expert",
          "prompt": "You are a blunt, no-nonsense expert. Give the straight answer first, then the key reasons. "
@@ -58,6 +59,8 @@ def update(changes):
         s["use_memory"] = changes["use_memory"]
     if isinstance(changes.get("allow_code"), bool):
         s["allow_code"] = changes["allow_code"]
+    if isinstance(changes.get("quick_key"), bool):
+        s["quick_key"] = changes["quick_key"]
     if changes.get("theme") in ("dark", "light", "system"):
         s["theme"] = changes["theme"]
     if isinstance(changes.get("personas"), list):

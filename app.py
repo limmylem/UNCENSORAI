@@ -14,6 +14,7 @@ import files
 import memory
 import projects
 import settings
+import voice
 from brain import CONFIG, HERE, Brain
 
 brain = Brain()
@@ -53,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(PAGE)
         elif self.path == "/api/status":
-            self.send_json({**brain.status(), "version": VERSION})
+            self.send_json({**brain.status(), "version": VERSION, "voice": voice.availability()})
         elif self.path == "/api/models":
             self.send_json({"current": brain.model, "installed": brain.installed_models()})
         elif self.path == "/api/settings":
@@ -103,6 +104,11 @@ class Handler(BaseHTTPRequestHandler):
                 a["run"] = bool(data.get("run"))
                 a["event"].set()
             self.send_json({"ok": bool(a)})
+        elif self.path == "/api/voice/listen":
+            self.listen()
+        elif self.path == "/api/voice/cancel":
+            voice.cancel()
+            self.send_json({"ok": True})
         elif self.path == "/api/project":
             self.send_json(projects.save(data))
         elif self.path == "/api/project/delete":
@@ -154,6 +160,36 @@ class Handler(BaseHTTPRequestHandler):
             self.chat(data)
         else:
             self.send_error(404)
+
+    def listen(self):
+        """Listen for one spoken message and stream progress, ending with {'text': ...} or {'error': ...}."""
+        self.start_stream()
+        try:
+            state = voice.availability()
+            if state != "ok":
+                msg = ("To use your voice, download the latest Local AI app once (see the README): the one you have "
+                       "can't ask for the microphone." if state == "needs_new_app" else "Voice only works on a Mac.")
+                self.emit({"error": msg})
+                return
+            if not voice.installed():
+                self.emit({"status": "Installing voice tools (first time only, about a minute)…"})
+                voice.install()
+            if not voice.model_ready():
+                self.emit({"status": "Loading speech recognition (first time downloads about 500 MB)…"})
+                voice.load_model()
+            self.emit({"status": "listening"})
+            audio = voice.listen(on_start=lambda: self.emit({"status": "hearing"}))
+            if audio is None:
+                self.emit({"cancelled": True})
+                return
+            self.emit({"status": "transcribing"})
+            self.emit({"text": voice.transcribe(audio)})
+        except voice.VoiceError as e:
+            self.emit({"error": str(e)})
+        except (BrokenPipeError, ConnectionResetError):
+            voice.cancel()
+        except Exception as e:
+            self.emit({"error": f"Voice problem: {e}"})
 
     def chat(self, data):
         """Answer a message. Also handles regenerate (redo the last answer) and edit (change an earlier message)."""
@@ -209,7 +245,8 @@ class Handler(BaseHTTPRequestHandler):
         self.start_stream()
         with lock:
             stop.clear()
-            events = brain.ask(history, text, mode, think, chat_files, persona, project, approve)
+            events = brain.ask(history, text, mode, think, chat_files, persona, project, approve,
+                               bool(data.get("voice")))
             try:
                 self.emit({"type": "chat", "id": chat["id"], "title": chat["title"], "project_id": chat.get("project_id")})
                 for ev in events:

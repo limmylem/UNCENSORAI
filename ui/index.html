@@ -78,6 +78,26 @@
   .codecard .skipped { color: var(--muted); font-size: 12px; padding: 6px 10px; border-top: 1px solid var(--line); }
   img.chart { display: block; max-width: 100%; border-radius: 8px; margin: 8px 0 0; background: #fff; cursor: zoom-in; }
   .persona-tag { font-size: 11px; color: var(--muted); margin: 0 0 4px; }
+  #mic { background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 12px;
+         padding: 11px 13px; cursor: pointer; font-size: 16px; display: none; }
+  body.voice #mic, body.voice #talk { display: inline-block; }
+  #mic.on { background: var(--red); border-color: var(--red); color: #fff; animation: pulse 1.2s infinite; }
+  #talk { display: none; background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 10px;
+          padding: 6px 12px; font-size: 13px; cursor: pointer; }
+  #talk:hover { color: var(--text); }
+  @keyframes pulse { 50% { opacity: .55; } }
+  #voicebar { display: none; align-items: center; gap: 14px; padding: 12px 16px; margin-bottom: 10px;
+              border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+  #voicebar.open { display: flex; }
+  #orb { width: 38px; height: 38px; border-radius: 50%; background: var(--muted); flex: none; transition: background .2s; }
+  #orb.listening { background: var(--green); animation: pulse 1.6s infinite; }
+  #orb.hearing { background: var(--green); transform: scale(1.12); }
+  #orb.thinking { background: var(--purple); animation: pulse .9s infinite; }
+  #orb.speaking { background: var(--accent); animation: pulse .6s infinite; }
+  #orb.error { background: var(--red); }
+  #voicestatus { flex: 1; font-size: 14px; }
+  #voicestatus small { display: block; color: var(--muted); font-size: 12px; }
+  #voiceend { background: var(--red); color: #fff; border: none; border-radius: 10px; padding: 7px 16px; cursor: pointer; font-weight: 600; }
   #persona { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
              padding: 6px 8px; font: inherit; font-size: 13px; max-width: 180px; }
   #projempty { text-align: center; color: var(--muted); margin-top: 12vh; }
@@ -260,13 +280,16 @@
         <button data-mode="research" title="Several searches, reads many pages, writes a detailed report">📚 Research</button>
       </div>
       <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
+      <button id="talk" title="Hands-free voice chat: talk, and hear the answer">🎙️ Talk</button>
       <select id="persona" title="Who the AI should be (manage personas in Settings)"></select>
       <span id="modehint"></span>
     </div>
+    <div id="voicebar"><div id="orb"></div><div id="voicestatus"></div><button id="voiceend">End</button></div>
     <div id="pending"></div>
     <form id="form">
       <button id="attach" type="button" title="Attach pictures, PDFs, Word or text files (or drag them onto the window)">📎</button>
       <input id="fileinput" type="file" multiple hidden>
+      <button id="mic" type="button" title="Speak a message (click again to stop)">🎤</button>
       <textarea id="input" rows="1" placeholder="Message Local AI…" autofocus></textarea>
       <button id="send" type="submit">Send</button>
     </form>
@@ -323,6 +346,10 @@
   <label class="switch"><input type="checkbox" id="allowcode"> Let the AI run Python code for maths, spreadsheets and charts</label>
   <p class="help" style="margin-top:6px">It always shows you the code and waits for you to click <b>Run</b>. The code runs on your Mac
     with your user's permissions, so skip anything you don't understand or didn't ask for.</p>
+
+  <h3>Quick access</h3>
+  <label class="switch"><input type="checkbox" id="quickkey"> Option+Space brings Local AI to the front from any app (press again to hide)</label>
+  <p class="help" style="margin-top:6px">Works while Local AI is open. Changes take effect the next time you open the app.</p>
 
   <h3>Default personality</h3>
   <p class="help">Tells the AI who to be and how to behave in every chat. For example: "You are a blunt,
@@ -760,6 +787,7 @@ $("form").addEventListener("submit", async e => {
 input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (!busy) $("form").requestSubmit(); } });
 input.addEventListener("input", () => { input.style.height = ""; input.style.height = input.scrollHeight + "px"; });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && voiceOn) { $("voiceend").click(); return; }
   if (e.key === "Escape" && busy) $("form").requestSubmit();                         // Esc stops
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); newChat(); }  // Cmd+N
 });
@@ -769,6 +797,8 @@ async function checkStatus() {
   try {
     const s = await (await fetch("/api/status")).json();
     if (s.version) $("version").textContent = "v" + s.version;
+    voiceState = s.voice || "unsupported";
+    document.body.classList.toggle("voice", voiceState !== "unsupported");
     loadModels();
     if (s.ok) { banner.style.display = "none"; return; }
     banner.textContent = s.problem; banner.style.display = "block";
@@ -916,6 +946,7 @@ async function openSettings() {
   $("prompt").value = prefs.system_prompt || prefs.default_system_prompt;
   $("usemem").checked = prefs.use_memory;
   $("allowcode").checked = prefs.allow_code;
+  $("quickkey").checked = prefs.quick_key !== false;
   choose("themes", prefs.theme);
   editPersonas = JSON.parse(JSON.stringify(prefs.personas || [])); drawPersonas();
   drawMemory(prefs.memory || []);
@@ -941,7 +972,7 @@ $("saveset").onclick = async () => {
   prefs = {...prefs, ...await (await fetch("/api/settings", {method: "POST", body: JSON.stringify({
     answer_length: chosen("lengths"), default_mode: chosen("defmode"), temperature: +$("temp").value,
     system_prompt: p === prefs.default_system_prompt ? "" : p, use_memory: $("usemem").checked,
-    allow_code: $("allowcode").checked, theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
+    allow_code: $("allowcode").checked, quick_key: $("quickkey").checked, theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
   fillPersonas(); applyTheme(prefs.theme);
   $("settings").classList.remove("open");
 };
@@ -950,6 +981,90 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape") { $("projmodal").style.display = "none"; $("lightbox").classList.remove("open"); }
   if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); openSettings(); }  // Cmd+, opens settings
 });
+
+// ---------- voice ----------
+let voiceState = "unsupported", voiceOn = false, dictating = false;
+window.focusInput = () => input.focus();
+async function listenOnce(onStatus) {
+  // returns the words heard, "" if nobody spoke, or null if cancelled
+  const res = await fetch("/api/voice/listen", {method: "POST"});
+  for await (const ev of ndjson(res)) {
+    if (ev.error) throw new Error(ev.error);
+    if (ev.cancelled) return null;
+    if (ev.text !== undefined) return ev.text;
+    if (ev.status) onStatus(ev.status);
+  }
+  return null;
+}
+$("mic").onclick = async () => {
+  if (dictating) { fetch("/api/voice/cancel", {method: "POST"}); return; }
+  if (busy || voiceOn) return;
+  dictating = true; $("mic").classList.add("on");
+  const old = input.placeholder;
+  try {
+    const text = await listenOnce(st => input.placeholder =
+      st === "listening" ? "Listening… speak now" : st === "hearing" ? "Hearing you…" : st === "transcribing" ? "Writing it down…" : st);
+    if (text) { input.value = (input.value ? input.value.trimEnd() + " " : "") + text; input.dispatchEvent(new Event("input")); }
+    else if (text === "") alertBanner("I didn't hear anything.");
+  } catch (e) { alertBanner(e.message); }
+  dictating = false; $("mic").classList.remove("on"); input.placeholder = old; input.focus();
+};
+function voiceStatus(text, orb, sub) {
+  $("orb").className = orb || "";
+  $("voicestatus").innerHTML = esc(text) + (sub ? `<small>${esc(sub)}</small>` : "");
+}
+function speakAndWait(text) {
+  return new Promise(async resolve => {
+    let ok = false;
+    try { ok = (await (await fetch("/api/speak", {method: "POST", body: JSON.stringify({text})})).json()).ok; } catch {}
+    if (ok) {
+      const t = setInterval(async () => {
+        let speaking = false;
+        try { speaking = (await (await fetch("/api/speak/status")).json()).speaking; } catch {}
+        if (!speaking || !voiceOn) { clearInterval(t); resolve(); }
+      }, 400);
+    } else if (window.speechSynthesis) {
+      const u = new SpeechSynthesisUtterance(text); u.onend = u.onerror = resolve; speechSynthesis.speak(u);
+    } else resolve();
+  });
+}
+async function voiceLoop() {
+  if (voiceOn || busy || dictating) return;
+  voiceOn = true; $("voicebar").classList.add("open");
+  voiceStatus("Getting ready…", "thinking");
+  let quiet = 0;
+  while (voiceOn) {
+    let text;
+    try {
+      text = await listenOnce(st => {
+        if (st === "listening") voiceStatus("Listening… just start talking", "listening", "It answers when you pause. Press End or Esc to stop.");
+        else if (st === "hearing") voiceStatus("Hearing you…", "hearing");
+        else if (st === "transcribing") voiceStatus("Got it…", "thinking");
+        else voiceStatus(st, "thinking");
+      });
+    } catch (e) { voiceStatus(e.message, "error"); voiceOn = false; return; }
+    if (!voiceOn || text === null) break;
+    if (!text) { if (++quiet >= 2) break; continue; }
+    quiet = 0;
+    voiceStatus("Thinking…", "thinking", "“" + text + "”");
+    await askAI({text, voice: true});
+    if (!voiceOn) break;
+    const last = turns[turns.length - 1];
+    if (last && last.content) {
+      voiceStatus("Speaking…", "speaking", "Press End or Esc to stop.");
+      await speakAndWait(plainText(last.content));
+    }
+  }
+  endVoice();
+}
+function endVoice() {
+  const wasOn = voiceOn; voiceOn = false;
+  fetch("/api/voice/cancel", {method: "POST"}); fetch("/api/speak/stop", {method: "POST"});
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (wasOn || !$("orb").classList.contains("error")) $("voicebar").classList.remove("open");
+}
+$("talk").onclick = () => voiceOn ? endVoice() : voiceLoop();
+$("voiceend").onclick = () => { if (busy) $("form").requestSubmit(); voiceOn = true; endVoice(); };
 
 // ---------- personas menu ----------
 let personaId = localStorage.getItem("persona") || "";

@@ -60,8 +60,14 @@ while you chat, and close it to stop the AI.
   shows it to you; nothing runs until you click **▶ Run**. Results and charts appear in the chat. You can turn
   this off in Settings. The code runs on your Mac with your permissions, so only run code you're happy with.
 - **🔍 Search chats** with the box in the sidebar: it searches titles and every message.
-- **🔊 Read aloud** under any answer uses your Mac's built-in voice. To talk instead of typing, use the Mac's
-  dictation (press the 🎤 / Fn key twice) in the message box.
+- **🔊 Read aloud** under any answer uses your Mac's built-in voice.
+- **🎤 Dictate:** click 🎤 by the message box, speak, and your words are typed in for you.
+- **🎙️ Talk:** hands-free voice chat. Just talk; when you pause it answers out loud, then listens again.
+  Press **End** or Esc to stop. Speech is turned into text on your Mac (Whisper); the first use installs the
+  voice tools and downloads the speech model (about 500 MB), and macOS asks for microphone permission.
+  Voice needs app version 7 or later: if you installed the app before that, download it again once.
+- **⌨️ Option+Space** brings Local AI to the front from any app, ready to type; press it again to hide it.
+  Turn it off in Settings.
 - **⤓ Export** saves the open chat as a web page in Downloads and opens it; use File > Print > Save as PDF
   there for a PDF.
 - **⚙️ Settings** (or Cmd+,): theme (dark, light or match your Mac), personas, answer length, creativity, which mode new chats start in, the AI's personality
