@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Local AI</title>
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Local AI">
+<meta name="theme-color" content="#15161a">
 <style>
   :root {
     --bg: #15161a; --panel: #1d1f24; --side: #111215; --line: #2a2d34; --text: #e6e6e6; --muted: #8b8f98;
@@ -214,6 +216,34 @@
   .me .chip { background: #24448f; border-color: #3b63c4; color: #fff; margin: 0 0 6px 6px; }
   .me .files { display: flex; justify-content: flex-end; flex-wrap: wrap; max-width: 88%; }
   .memnote { font-size: 12px; color: var(--green); margin: 0 0 8px; }
+  .found { font-size: 12px; color: var(--muted); margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .found a, .savedcard a { color: var(--accent); cursor: pointer; text-decoration: none; }
+  .found a:hover, .savedcard a:hover { text-decoration: underline; }
+  .found a { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 1px 7px; }
+  .savedcard { display: flex; gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 10px;
+               padding: 8px 12px; margin: 0 0 10px; font-size: 14px; background: var(--panel); flex-wrap: wrap; }
+  .savedcard b { flex: 1; min-width: 140px; }
+  .listbox { list-style: none; padding: 0; margin: 0 0 8px; }
+  .listbox li { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line);
+                border-radius: 8px; margin-bottom: 6px; font-size: 13px; flex-wrap: wrap; }
+  .listbox li > span { flex: 1; min-width: 160px; }
+  .listbox li small { color: var(--muted); display: block; }
+  .listbox .pbtn { padding: 3px 9px; font-size: 12px; }
+  #phonebox { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  #phonebox svg { border-radius: 8px; flex: none; }
+  #phonebox code { font-size: 13px; user-select: all; }
+  body.remote .maconly { display: none !important; }
+  @media (max-width: 600px) {
+    header { gap: 8px; padding: 8px 10px 8px 4px; }
+    #version { display: none; }
+    header .lbl { display: none; } header h1 { white-space: nowrap; font-size: 15px; }
+    #model { max-width: 120px; }
+    .wrap { padding: 0 10px; }
+    #modehint { display: none; }
+    .seg button, #think { padding: 6px 9px; }
+    footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    textarea { font-size: 16px; }
+  }
   #drop { display: none; position: fixed; inset: 0; background: rgba(20, 30, 60, .85); z-index: 50; color: #fff;
           font-size: 22px; align-items: center; justify-content: center; border: 3px dashed var(--accent); }
   body.dragging #drop { display: flex; }
@@ -267,8 +297,8 @@
     <button id="toggle" title="Show or hide past chats">☰</button>
     <h1>Local AI</h1><select id="model" title="Switch model (only downloaded models are listed)"></select>
     <span id="version"></span>
-    <button id="export" title="Save this chat as a web page in Downloads (print it to PDF from there)">⤓ Export</button>
-    <button id="gear" title="Settings and memory">⚙️ Settings</button>
+    <button id="export" title="Save this chat as a web page in Downloads (print it to PDF from there)">⤓<span class="lbl"> Export</span></button>
+    <button id="gear" title="Settings and memory">⚙️<span class="lbl"> Settings</span></button>
   </header>
   <div id="banner"></div>
   <main id="chat"><div class="wrap" id="log"></div></main>
@@ -278,9 +308,10 @@
         <button data-mode="auto" title="The AI decides when to search the web">Auto</button>
         <button data-mode="web" title="Quick web search for every message">🌐 Web</button>
         <button data-mode="research" title="Several searches, reads many pages, writes a detailed report">📚 Research</button>
+        <button data-mode="files" title="Answer from the folders you added in Settings > My files">📂 My files</button>
       </div>
       <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
-      <button id="talk" title="Hands-free voice chat: talk, and hear the answer">🎙️ Talk</button>
+      <button id="talk" class="maconly" title="Hands-free voice chat: talk, and hear the answer">🎙️ Talk</button>
       <select id="persona" title="Who the AI should be (manage personas in Settings)"></select>
       <span id="modehint"></span>
     </div>
@@ -289,7 +320,7 @@
     <form id="form">
       <button id="attach" type="button" title="Attach pictures, PDFs, Word or text files (or drag them onto the window)">📎</button>
       <input id="fileinput" type="file" multiple hidden>
-      <button id="mic" type="button" title="Speak a message (click again to stop)">🎤</button>
+      <button id="mic" class="maconly" type="button" title="Speak a message (click again to stop)">🎤</button>
       <textarea id="input" rows="1" placeholder="Message Local AI…" autofocus></textarea>
       <button id="send" type="submit">Send</button>
     </form>
@@ -329,13 +360,19 @@
 
   <h3>Start new chats in</h3>
   <div class="row choice" id="defmode">
-    <button class="pbtn" data-v="auto">Auto</button><button class="pbtn" data-v="web">🌐 Web</button><button class="pbtn" data-v="research">📚 Research</button>
+    <button class="pbtn" data-v="auto">Auto</button><button class="pbtn" data-v="web">🌐 Web</button><button class="pbtn" data-v="research">📚 Research</button><button class="pbtn" data-v="files">📂 My files</button>
   </div>
 
   <h3>Theme</h3>
   <div class="row choice" id="themes">
     <button class="pbtn" data-v="dark">🌙 Dark</button><button class="pbtn" data-v="light">☀️ Light</button><button class="pbtn" data-v="system">Match my Mac</button>
   </div>
+
+  <h3>📂 My files</h3>
+  <p class="help">Folders the AI can search, so it can answer from your own documents (PDF, Word, Excel, text, code).
+    Use the <b>📂 My files</b> button, or just ask in Auto mode. Everything stays on your Mac. New and changed files are picked up each time the app opens.</p>
+  <ul class="listbox" id="folderlist"></ul>
+  <div class="row maconly"><button class="pbtn" id="addfolder">＋ Add a folder</button></div>
 
   <h3>Personas</h3>
   <p class="help">Saved personalities you can switch between with the menu next to the message box.</p>
@@ -347,15 +384,29 @@
   <p class="help" style="margin-top:6px">It always shows you the code and waits for you to click <b>Run</b>. The code runs on your Mac
     with your user's permissions, so skip anything you don't understand or didn't ask for.</p>
 
-  <h3>Quick access</h3>
-  <label class="switch"><input type="checkbox" id="quickkey"> Option+Space brings Local AI to the front from any app (press again to hide)</label>
-  <p class="help" style="margin-top:6px">Works while Local AI is open. Changes take effect the next time you open the app.</p>
+  <div class="maconly">
+  <h3>📱 Use it on your phone</h3>
+  <p class="help">Chat with Local AI from your iPhone or iPad on the same Wi-Fi. The AI still runs on this Mac, so the Mac
+    needs to be on and Local AI open. Protected by a passcode.</p>
+  <label class="switch"><input type="checkbox" id="phoneon"> Allow phones on my Wi-Fi to use Local AI</label>
+  <div class="row" style="margin-top:8px"><input type="text" id="phonecode" placeholder="Passcode (at least 6 characters)" autocomplete="off">
+    <button class="pbtn" id="phonesave">Set passcode</button></div>
+  <div id="phonebox"></div>
+  </div>
+
+  <h3 class="maconly">Quick access</h3>
+  <label class="switch maconly"><input type="checkbox" id="quickkey"> Option+Space brings Local AI to the front from any app (press again to hide)</label>
+  <p class="help maconly" style="margin-top:6px">Works while Local AI is open. Changes take effect the next time you open the app.</p>
 
   <h3>Default personality</h3>
   <p class="help">Tells the AI who to be and how to behave in every chat. For example: "You are a blunt,
     sarcastic expert" or "Always answer in British English".</p>
   <textarea id="prompt"></textarea>
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button class="pbtn" id="resetprompt">Reset to default</button></div>
+
+  <h3>Models</h3>
+  <p class="help">AI models downloaded on this Mac. Delete ones you no longer use to free up space.</p>
+  <ul class="listbox" id="modellist"></ul>
 
   <h3>Memory</h3>
   <label class="switch"><input type="checkbox" id="usemem"> Remember things about me across chats</label>
@@ -376,7 +427,9 @@ let currentProject = null, projectList = [];
 const EMPTY = `<div id="empty"><h2>What do you want to know?</h2><div>Runs privately on your Mac.</div>
   <ul><li><b>🌐 Web</b>: searches the internet for every message</li>
   <li><b>📚 Research</b>: several searches, reads many pages, writes a detailed report</li>
-  <li><b>🧠 Deep think</b>: reasons step by step first. Slower, smarter</li></ul></div>`;
+  <li><b>📂 My files</b>: answers from your own documents</li>
+  <li><b>🧠 Deep think</b>: reasons step by step first. Slower, smarter</li></ul>
+  <div style="margin-top:14px;font-size:13px">Try: "make me a Word document about…" or "put this in a spreadsheet"</div></div>`;
 
 // ---------- sidebar ----------
 if (localStorage.getItem("side") === "0" || innerWidth < 700) document.body.classList.add("noside");
@@ -485,7 +538,8 @@ function enterProject(id) {
 let mode = localStorage.getItem("mode") || "auto";
 let think = localStorage.getItem("think") === "1";
 const HINTS = { auto: "The AI decides when to search", web: "Searches the web for every message",
-                research: "Detailed report from many web pages (takes a minute or two)" };
+                research: "Detailed report from many web pages (takes a minute or two)",
+                files: "Answers from your own documents (add folders in Settings)" };
 function showControls() {
   document.querySelectorAll("#modes button").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
   $("think").classList.toggle("on", think);
@@ -588,7 +642,18 @@ function aiView(turn, isLast) {
     const n = document.createElement("div"); n.className = "memnote"; n.textContent = "💾 Saved to memory: " + t.args.fact;
     b.appendChild(n);
   }
-  const webTools = (turn.tools || []).filter(t => t.name !== "remember");
+  const webTools = (turn.tools || []).filter(t => t.name === "web_search" || t.name === "fetch_page");
+  if ((turn.tools || []).some(t => t.name === "search_my_files")) {
+    const f = document.createElement("div"); f.className = "found";
+    const list = turn.found || [];
+    f.textContent = list.length ? "📂 From your files:" : turn.live ? "📂 Searching your files…" : "📂 Nothing found in your files";
+    for (const x of list) {
+      const a = document.createElement("a"); a.textContent = x.name + (x.page ? ` p.${x.page}` : ""); a.title = x.path;
+      a.onclick = () => openFile(x.path); f.appendChild(a);
+    }
+    b.appendChild(f);
+  }
+  for (const x of turn.saved || []) b.appendChild(savedCard(x));
   const searches = (turn.tools || []).filter(t => t.name === "web_search").length;
   const reads = (turn.tools || []).filter(t => t.name === "fetch_page").length;
   if (webTools.length) {
@@ -624,11 +689,40 @@ function aiView(turn, isLast) {
   if (!turn.live) {
     const acts = document.createElement("div"); acts.className = "actions";
     if (turn.content) acts.append(button("Copy", e => copyText(turn.content, e.target)),
-                                  button("🔊 Read aloud", e => readAloud(turn.content, e.target), "Read this answer aloud"));
+                                  button("🔊 Read aloud", e => readAloud(turn.content, e.target), "Read this answer aloud"),
+                                  button("⤓ Word", () => saveAnswer(turn.content), "Save this answer as a Word document"));
     if (isLast) acts.append(button("↻ Regenerate", () => { if (!busy) { turns.pop(); askAI({regenerate: true}); } }, "Get a different answer"));
     row.appendChild(acts);
   }
   return row;
+}
+
+// ---------- files: open, download, save ----------
+const remote = () => document.body.classList.contains("remote");
+function downloadPath(path) {
+  const a = document.createElement("a"); a.href = "/api/download?path=" + encodeURIComponent(path); a.download = "";
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function openFile(path, reveal) {
+  if (remote()) return downloadPath(path);
+  const r = await (await fetch("/api/open", {method: "POST", body: JSON.stringify({path, reveal: !!reveal})})).json();
+  if (r.error) alertBanner(r.error);
+}
+function savedCard(x) {
+  const c = document.createElement("div"); c.className = "savedcard";
+  c.innerHTML = `<span>${/\.xlsx|\.csv$/i.test(x.name) ? "📊" : "📄"}</span><b></b>`;
+  c.querySelector("b").textContent = x.name;
+  const link = (label, fn) => { const a = document.createElement("a"); a.textContent = label; a.onclick = fn; c.appendChild(a); };
+  if (remote()) link("Download", () => downloadPath(x.path));
+  else { link("Open", () => openFile(x.path)); link("Show in Finder", () => openFile(x.path, true)); }
+  return c;
+}
+async function saveAnswer(content) {
+  const firstUser = turns.find(t => t.role === "user");
+  const title = (firstUser?.content || "Answer").split("\n")[0].replace(/[^\w\- ]+/g, "").trim().slice(0, 50) || "Answer";
+  const r = await (await fetch("/api/save_answer", {method: "POST", body: JSON.stringify({title, content, format: "docx"})})).json();
+  if (r.error) return alertBanner(r.error);
+  if (remote()) downloadPath(r.path); else { alertBanner("Saved to Downloads/Local AI/" + r.name); openFile(r.path); }
 }
 
 // ---------- read aloud ----------
@@ -639,7 +733,7 @@ function plainText(mdText) {
     .replace(/\[\d+\]/g, "").replace(/^\s*\|?[\s:|-]+\|?\s*$/gm, "").replace(/[#*_`>|]/g, " ").replace(/\s+/g, " ").trim();
 }
 function stopReading() {
-  fetch("/api/speak/stop", {method: "POST"}); if (window.speechSynthesis) speechSynthesis.cancel();
+  if (!remote()) fetch("/api/speak/stop", {method: "POST"}); if (window.speechSynthesis) speechSynthesis.cancel();
   clearInterval(readPoll); if (readingBtn) readingBtn.textContent = "🔊 Read aloud"; readingBtn = null;
 }
 async function readAloud(text, btn) {
@@ -649,7 +743,7 @@ async function readAloud(text, btn) {
   readingBtn = btn; btn.textContent = "■ Stop reading";
   const plain = plainText(text);
   let ok = false;
-  try { ok = (await (await fetch("/api/speak", {method: "POST", body: JSON.stringify({text: plain})})).json()).ok; } catch {}
+  if (!remote()) try { ok = (await (await fetch("/api/speak", {method: "POST", body: JSON.stringify({text: plain})})).json()).ok; } catch {}
   if (ok) {  // Mac voice: check when it finishes
     readPoll = setInterval(async () => {
       try { if (!(await (await fetch("/api/speak/status")).json()).speaking) stopReading(); } catch { stopReading(); }
@@ -732,7 +826,7 @@ async function askAI(extra, shownFiles) {
     if (shownFiles && shownFiles.length) t.attachments = shownFiles;
     turns.push(t);
   }
-  const turn = {role: "assistant", content: "", thinking: "", tools: [], code: [], live: true, stage: think ? "Thinking…" : "…",
+  const turn = {role: "assistant", content: "", thinking: "", tools: [], code: [], found: [], saved: [], live: true, stage: think ? "Thinking…" : "…",
                 persona: (prefs.personas || []).find(p => p.id === personaId)?.name};
   turns.push(turn);
   render(); $("chat").scrollTop = $("chat").scrollHeight;
@@ -751,9 +845,11 @@ async function askAI(extra, shownFiles) {
         turn.tools.push({name: ev.name, args: ev.args});
         if (ev.name === "remember") { draw(true); continue; }
         if (mode === "auto") turn.content = "";
-        turn.stage = ev.name === "fetch_page" ? "Reading pages…" : "Searching…";
+        turn.stage = ev.name === "fetch_page" ? "Reading pages…" : ev.name === "search_my_files" ? "Searching your files…" : "Searching…";
       }
       else if (ev.type === "error") turn.error = ev.text;
+      else if (ev.type === "found") turn.found = ev.files;
+      else if (ev.type === "saved") (turn.saved = turn.saved || []).push(ev);
       else if (ev.type === "approve") { turn.code.push({id: ev.id, code: ev.code, waiting: true}); turn.stage = "Waiting for you to run or skip the code…"; }
       else if (ev.type === "code_result") {
         const c = turn.code.find(c => c.id === ev.id);
@@ -798,11 +894,13 @@ async function checkStatus() {
     const s = await (await fetch("/api/status")).json();
     if (s.version) $("version").textContent = "v" + s.version;
     voiceState = s.voice || "unsupported";
+    document.body.classList.toggle("remote", !!s.remote);
     document.body.classList.toggle("voice", voiceState !== "unsupported");
     loadModels();
     if (s.ok) { banner.style.display = "none"; return; }
     banner.textContent = s.problem; banner.style.display = "block";
-    if (s.code === "no_model" && !downloading) downloadModel(s.problem);
+    if (s.remote && s.code === "no_model") banner.textContent = "The AI model isn't downloaded yet. Open Local AI on your Mac first.";
+    else if (s.code === "no_model" && !downloading) downloadModel(s.problem);
   } catch { banner.textContent = "The Local AI program isn't running. Quit and reopen the app."; banner.style.display = "block"; }
 }
 async function downloadModel(label) {
@@ -867,6 +965,11 @@ $("export").onclick = async () => {
     h3{font-size:17px} h4{font-size:15px} a{color:#2f5fd0} p{margin:0 0 10px}
     @media print{body{margin:0} section{break-inside:avoid}}
   </style></head><body><h1>${esc(chat.title)}</h1><div class="meta">Exported from Local AI · ${esc(when)}</div>${body}</body></html>`;
+  if (remote()) {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([html], {type: "text/html"}));
+    a.download = (chat.title.replace(/[^\w\- ]+/g, "").trim() || "Chat") + ".html"; document.body.appendChild(a); a.click(); a.remove();
+    return;
+  }
   const r = await (await fetch("/api/export", {method: "POST", body: JSON.stringify({title: chat.title, html})})).json();
   if (r.ok) alertBanner("Saved to " + r.path.replace(/^.*\/Downloads\//, "Downloads/") + ". To make a PDF, use File > Print > Save as PDF there.");
 };
@@ -951,7 +1054,87 @@ async function openSettings() {
   editPersonas = JSON.parse(JSON.stringify(prefs.personas || [])); drawPersonas();
   drawMemory(prefs.memory || []);
   $("settings").classList.add("open");
+  drawFolders(); drawModels(); if (!remote()) drawPhone();
 }
+
+// ---------- My files folders ----------
+let folderPoll = null;
+async function drawFolders() {
+  let list = [];
+  try { list = await (await fetch("/api/library")).json(); } catch {}
+  const ul = $("folderlist"); ul.innerHTML = "";
+  if (!list.length) ul.innerHTML = '<li style="color:var(--muted)"><span>No folders yet.</span></li>';
+  for (const f of list) {
+    const li = document.createElement("li"), st = f.status || {};
+    const info = st.state === "indexing" ? (st.total ? `Reading files: ${st.done} of ${st.total}` : st.message || "Getting ready…")
+               : st.state === "error" ? "⚠️ " + st.message
+               : f.chunks ? `${f.files} files searchable` : "Not read yet";
+    li.innerHTML = "<span><b></b><small></small></span>";
+    li.querySelector("b").textContent = "📁 " + f.name; li.querySelector("b").title = f.path;
+    li.querySelector("small").textContent = info;
+    if (st.state !== "indexing") {
+      li.append(Object.assign(button("Re-scan", async () => { await fetch("/api/library/reindex", {method: "POST", body: JSON.stringify({id: f.id})}); setTimeout(drawFolders, 300); }, "Read new and changed files now"), {className: "pbtn"}));
+      if (!remote()) li.append(Object.assign(button("✕", async () => { await fetch("/api/library/remove", {method: "POST", body: JSON.stringify({id: f.id})}); drawFolders(); }, "Stop searching this folder (your files aren't touched)"), {className: "pbtn danger"}));
+    }
+    ul.appendChild(li);
+  }
+  clearTimeout(folderPoll);
+  if (list.some(f => f.status?.state === "indexing") && $("settings").classList.contains("open")) folderPoll = setTimeout(drawFolders, 1000);
+}
+$("addfolder").onclick = async () => {
+  const p = await (await fetch("/api/pick_folder", {method: "POST"})).json();
+  if (!p.path) return;
+  const r = await (await fetch("/api/library/add", {method: "POST", body: JSON.stringify({path: p.path})})).json();
+  if (r.error) alertBanner(r.error);
+  drawFolders();
+};
+
+// ---------- models ----------
+async function drawModels() {
+  const ul = $("modellist"); ul.innerHTML = "";
+  let m = {details: []};
+  try { m = await (await fetch("/api/models")).json(); } catch {}
+  if (!m.details.length) ul.innerHTML = '<li style="color:var(--muted)"><span>No models found.</span></li>';
+  for (const d of m.details) {
+    const li = document.createElement("li"); li.innerHTML = "<span><b></b><small></small></span>";
+    li.querySelector("b").textContent = d.name;
+    li.querySelector("small").textContent = `${d.gb} GB` + (d.name === m.current ? " · in use" : "");
+    if (d.name !== m.current && !remote()) {
+      const del = Object.assign(button("Delete", async () => {
+        if (del.textContent !== "Click again to delete") { del.textContent = "Click again to delete"; return; }
+        const r = await (await fetch("/api/model/delete", {method: "POST", body: JSON.stringify({name: d.name})})).json();
+        if (r.error) alertBanner(r.error); drawModels(); loadModels();
+      }, "Delete this model from your Mac (you can download it again later)"), {className: "pbtn danger"});
+      li.append(del);
+    }
+    ul.appendChild(li);
+  }
+}
+
+// ---------- phone access ----------
+async function drawPhone() {
+  const p = await (await fetch("/api/phone")).json();
+  $("phoneon").checked = p.enabled;
+  $("phonecode").placeholder = p.has_passcode ? "New passcode (leave empty to keep the current one)" : "Passcode (at least 6 characters)";
+  $("phonesave").textContent = p.has_passcode ? "Change passcode" : "Set passcode";
+  const box = $("phonebox");
+  if (p.problem) { box.innerHTML = `<p class="error"></p>`; box.firstChild.textContent = p.problem; return; }
+  if (!p.enabled) { box.innerHTML = ""; return; }
+  if (!p.urls.length) { box.innerHTML = '<p class="help">Connect this Mac to Wi-Fi to use it from your phone.</p>'; return; }
+  box.innerHTML = `${p.qr}<div><p class="help" style="margin:0 0 6px">Point your iPhone camera at the code, or type this into Safari:</p>
+    ${p.urls.map(u => `<div><code>${esc(u)}</code></div>`).join("")}
+    <p class="help" style="margin:8px 0 0">In Safari, tap Share › <b>Add to Home Screen</b> to get an app icon.
+    If your Mac asks whether to allow incoming connections, click Allow.</p>
+    <div class="row" style="margin-top:8px"><button class="pbtn" id="phoneout">Sign out all phones</button></div></div>`;
+  $("phoneout").onclick = async () => { await fetch("/api/phone/signout", {method: "POST"}); alertBanner("All phones are signed out. They'll need the passcode again."); };
+}
+async function setPhone(enabled, passcode) {
+  const r = await (await fetch("/api/phone", {method: "POST", body: JSON.stringify({enabled, passcode})})).json();
+  if (r.error) alertBanner(r.error);
+  $("phonecode").value = ""; drawPhone();
+}
+$("phoneon").onchange = () => setPhone($("phoneon").checked, $("phonecode").value.trim());
+$("phonesave").onclick = () => { const c = $("phonecode").value.trim(); if (!c) return $("phonecode").focus(); setPhone(true, c); };
 $("gear").onclick = openSettings;
 $("cancelset").onclick = () => { $("settings").classList.remove("open"); applyTheme(prefs.theme || "dark"); };
 $("settings").onclick = e => { if (e.target.id === "settings") $("settings").classList.remove("open"); };

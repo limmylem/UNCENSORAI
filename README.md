@@ -34,11 +34,12 @@ while you chat, and close it to stop the AI.
 
 ## Using it
 - Type and press **Enter**. Use **Shift+Enter** for a new line.
-- **Auto / 🌐 Web / 📚 Research** (above the message box):
+- **Auto / 🌐 Web / 📚 Research / 📂 My files** (above the message box):
   - **Auto**: the AI decides when to search the web.
   - **Web**: a quick search and read of the top 3 pages for every message.
   - **Research**: it plans several searches, reads up to 8 pages and writes a detailed report with
     headings, tables and numbered sources. Takes a minute or two.
+  - **My files**: answers from your own documents (see below).
 - **🧠 Deep think**: the AI reasons step by step before answering. Slower, but better for hard questions.
   Click "Thought for …s" above an answer to read its reasoning.
 - **Past chats** are saved automatically and listed in the sidebar (☰ shows or hides it). Hover a chat and
@@ -50,7 +51,19 @@ while you chat, and close it to stop the AI.
   text files or pictures (PNG, JPEG, GIF, WebP), then ask about them ("summarise this", "what does page 12 say
   about costs?", "what's in this photo?"). Files stay available for the rest of that chat. Long files work too:
   it picks the parts most related to your question. Pictures use a separate picture model, which is downloaded
-  automatically the first time (about 6 GB). Scanned PDFs and iPhone HEIC photos can't be read yet.
+  automatically the first time if your model can't see pictures itself (the default Qwen3.5 models can). Scanned PDFs and iPhone HEIC photos can't be read yet.
+- **📂 My files:** in Settings > My files, click **Add a folder** (for example Documents, or a work folder).
+  The app reads the PDFs, Word, Excel, text and code files in it (on your Mac, with a small 300 MB search model
+  downloaded once), then the AI can answer from them: use the **📂 My files** button, or just ask in Auto mode.
+  Answers show which files they came from; click one to open it. New and changed files are picked up each time
+  the app opens, or click **Re-scan**.
+- **📄 Word and Excel files:** ask for "a Word document", "a CV", "a spreadsheet of…" and the AI saves a real
+  .docx or .xlsx file in **Downloads/Local AI**, with Open and Show in Finder buttons. **⤓ Word** under any
+  answer saves that answer as a Word document.
+- **📱 iPhone and iPad:** in Settings > Use it on your phone, choose a passcode and turn it on. Scan the QR code
+  with your iPhone's camera (same Wi-Fi), sign in, then tap Share › Add to Home Screen. The AI still runs on your
+  Mac, so the Mac must be awake with Local AI open. If macOS asks about incoming connections, click Allow.
+- **🗑️ Models:** Settings > Models lists the downloaded AI models with their sizes; delete ones you don't use.
 - **💾 Memory:** say "remember that …" in any chat and it's remembered in every future chat.
 - **📁 Projects** (in the sidebar): group chats into folders. Each project has its own instructions and files that
   every chat in it knows about, for example your car's manual in a "Car" project.
@@ -76,14 +89,15 @@ while you chat, and close it to stop the AI.
 
 ## Which model it uses
 With `"model": "auto"` in `config.json` (the default), the app picks the smartest uncensored
-(abliterated) Qwen3 model that fits your computer's memory, and downloads it on first launch:
+(abliterated) Qwen3.5 model that fits your computer's memory, and downloads it on first launch. Qwen3.5 can
+also see pictures itself. It needs a recent Ollama (0.17.5 or newer): if the download fails, update Ollama from
+ollama.com.
 
 | Memory (RAM) | Model | Download |
 |---|---|---|
-| under 12 GB | `huihui_ai/qwen3-abliterated:4b` | 2.5 GB |
-| 12–21 GB | `huihui_ai/qwen3-abliterated:8b` | 5 GB |
-| 22–29 GB | `huihui_ai/qwen3-abliterated:14b` | 9 GB |
-| 30 GB+ | `huihui_ai/qwen3-abliterated:30b` | 19 GB |
+| under 12 GB | `huihui_ai/qwen3.5-abliterated:4b` | 3.5 GB |
+| 12–29 GB | `huihui_ai/qwen3.5-abliterated:9b` | 6.6 GB |
+| 30 GB+ | `huihui_ai/qwen3.5-abliterated:27b` | 17 GB |
 
 To force a specific model, put its name in `"model"` in `config.json`.
 
@@ -95,7 +109,8 @@ It loads automatically the next time you start the AI.
 - `app.py`: the chat window server
 - `ui/index.html`: what the chat window looks like
 - `brain.py`: talks to the model and runs tools
-- `tools/`: the AI's abilities (web search, reading pages)
+- `tools/`: the AI's abilities (web search, reading pages, saving files, searching your files)
+- `library.py`: the My files search index; `docs.py`: Word/Excel saving; `phone.py`: phone access
 - `config.json`: settings
 
 ## Releasing an update

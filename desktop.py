@@ -53,6 +53,7 @@ def main():
     server = app.make_server(port)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
+    app.start_background()
     url = f"http://127.0.0.1:{port}"
     try:
         import webview
@@ -62,6 +63,11 @@ def main():
         thread.join()
         return
     window = webview.create_window("Local AI", url, width=1000, height=760, min_size=(480, 420))
+
+    def pick():
+        r = window.create_file_dialog(webview.FOLDER_DIALOG)
+        return (r[0] if isinstance(r, (list, tuple)) else r) if r else None
+    app.pick_folder_hook = pick
     webview.start(setup_shortcut, window)
 
 

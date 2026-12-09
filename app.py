@@ -1,4 +1,5 @@
-"""The app's local server: serves the chat window and runs the AI. Only reachable from this computer."""
+"""The app's servers. The main one serves the chat window and runs the AI, and is only reachable from this
+computer. If the user turns on phone access, a second one (passcode protected) is reachable on the home Wi-Fi."""
 import base64
 import json
 import re
@@ -8,10 +9,14 @@ import threading
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import chats
+import docs
 import files
+import library
 import memory
+import phone
 import projects
 import settings
 import voice
@@ -24,11 +29,76 @@ approvals = {}                 # code-run requests waiting for the user: id -> {
 threading.Thread(target=brain.warm_up, daemon=True).start()
 PAGE = (HERE / "ui" / "index.html").read_bytes()
 VERSION = (HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() else "dev"
+pick_folder_hook = None        # set by the Mac app: shows a "choose folder" window, returns a path or None
+# things a phone may not do: they act on the Mac itself (microphone, speakers, Finder, downloads, models, phone settings)
+MAC_ONLY = ("/api/phone", "/api/voice/", "/api/speak", "/api/pick_folder", "/api/open", "/api/library/add",
+            "/api/library/remove", "/api/model/delete", "/api/pull", "/api/export")
+
+
+def index_all():
+    """Bring every 'My files' folder up to date (only changed files are read again)."""
+    for f in library.folders():
+        brain.index_folder(f["id"])
+
+
+def allowed_file(path):
+    """Files the window may open or download: ones the AI saved, and ones in the user's 'My files' folders."""
+    try:
+        p = Path(path).resolve()
+    except (OSError, ValueError):
+        return False
+    if not p.is_file():
+        return False
+    return docs.inside_folder(p) or any(p.is_relative_to(Path(f["path"]).resolve()) for f in library.folders())
+
+
+def pick_folder():
+    if pick_folder_hook:
+        return pick_folder_hook()
+    if sys.platform == "darwin":
+        r = subprocess.run(["osascript", "-e", 'POSIX path of (choose folder with prompt "Choose a folder for '
+                            'Local AI to search")'], capture_output=True, text=True)
+        return r.stdout.strip() or None
+    return None
+
+
+def start_indexing(folder_id=None):
+    target = (lambda: brain.index_folder(folder_id)) if folder_id else index_all
+    threading.Thread(target=target, daemon=True).start()
 
 
 class Handler(BaseHTTPRequestHandler):
+    remote = False   # True on the phone server
+
     def log_message(self, *a):
         pass
+
+    def allowed(self):
+        """Block web pages from other sites talking to this server (they can't send the right Host/Origin)."""
+        host = self.headers.get("Host", "")
+        if not self.remote and host.split(":")[0] not in ("127.0.0.1", "localhost"):
+            return False
+        origin = self.headers.get("Origin")
+        if self.command == "POST" and origin and origin != f"http://{host}":
+            return False
+        if self.remote and self.path.split("?")[0].startswith(MAC_ONLY):
+            return False
+        return True
+
+    def send_file(self, path, download=False):
+        p = Path(path)
+        body = p.read_bytes()
+        mime = {".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".pdf": "application/pdf",
+                ".csv": "text/csv; charset=utf-8", ".txt": "text/plain; charset=utf-8",
+                ".md": "text/plain; charset=utf-8"}.get(p.suffix.lower(), "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        disp = "attachment" if download else "inline"
+        self.send_header("Content-Disposition", f"{disp}; filename*=UTF-8''{urllib.parse.quote(p.name)}")
+        self.end_headers()
+        self.wfile.write(body)
 
     def send_json(self, obj, code=200):
         body = json.dumps(obj).encode()
@@ -48,15 +118,20 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def do_GET(self):
+        if not self.allowed():
+            self.send_json({"error": "Not allowed here."}, 403)
+            return
         if self.path == "/":
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
             self.wfile.write(PAGE)
         elif self.path == "/api/status":
-            self.send_json({**brain.status(), "version": VERSION, "voice": voice.availability()})
+            self.send_json({**brain.status(), "version": VERSION, "remote": self.remote,
+                            "voice": "unsupported" if self.remote else voice.availability()})
         elif self.path == "/api/models":
-            self.send_json({"current": brain.model, "installed": brain.installed_models()})
+            self.send_json({"current": brain.model, "installed": brain.installed_models(),
+                            "details": brain.installed_models(sizes=True)})
         elif self.path == "/api/settings":
             self.send_json({**settings.get(), "default_system_prompt": CONFIG["system_prompt"],
                             "memory": memory.all_items()})
@@ -77,6 +152,19 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/search?"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
             self.send_json(chats.search(q))
+        elif self.path == "/api/library":
+            self.send_json(library.folders())
+        elif self.path.startswith("/api/download?"):
+            path = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("path", [""])[0]
+            if not allowed_file(path):
+                self.send_error(404)
+                return
+            self.send_file(path, download=True)
+        elif self.path == "/api/phone":
+            urls = phone.addresses()
+            self.send_json({"enabled": phone.enabled(), "has_passcode": phone.has_passcode(), "urls": urls,
+                            "running": phone_server is not None, "problem": phone_problem,
+                            "qr": phone.qr_svg(urls[0]) if urls else ""})
         elif self.path == "/api/projects":
             self.send_json(projects.all_projects())
         elif self.path == "/api/chats":
@@ -93,6 +181,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": "That file is too big (the limit is 50 MB)."}, 413)
             return
         data = json.loads(self.rfile.read(length) or b"{}")
+        if not self.allowed():
+            self.send_json({"error": "Not allowed here."}, 403)
+            return
         if self.path == "/api/stop":
             stop.set()
             for a in list(approvals.values()):
@@ -152,6 +243,55 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 brain.set_model(data.get("model", brain.model))
             self.send_json(brain.status())
+        elif self.path == "/api/model/delete":
+            try:
+                brain.delete_model(data.get("name", ""))
+                self.send_json({"ok": True})
+            except Exception as e:
+                self.send_json({"error": str(e)}, 400)
+        elif self.path == "/api/pick_folder":
+            self.send_json({"path": pick_folder()})
+        elif self.path == "/api/library/add":
+            try:
+                item = library.add(data.get("path", ""))
+                start_indexing(item["id"])
+                self.send_json(library.folders())
+            except ValueError as e:
+                self.send_json({"error": str(e)}, 400)
+        elif self.path == "/api/library/remove":
+            library.remove(data.get("id"))
+            self.send_json(library.folders())
+        elif self.path == "/api/library/reindex":
+            if not any(f["status"]["state"] == "indexing" for f in library.folders()):
+                start_indexing(data.get("id"))
+            self.send_json({"ok": True})
+        elif self.path == "/api/open":
+            path = data.get("path", "")
+            if not allowed_file(path):
+                self.send_json({"error": "That file isn't there any more."}, 404)
+            else:
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", "-R", path] if data.get("reveal") else ["open", path])
+                else:
+                    webbrowser.open(Path(path).as_uri())
+                self.send_json({"ok": True})
+        elif self.path == "/api/save_answer":
+            try:
+                title = str(data.get("title") or "Answer")[:60]
+                path = docs.save(f"{title}.{data.get('format', 'docx')}", data.get("content", ""), title)
+                self.send_json({"ok": True, "path": str(path), "name": path.name})
+            except Exception as e:
+                self.send_json({"error": f"Couldn't save it ({e})."}, 400)
+        elif self.path == "/api/phone":
+            try:
+                phone.configure(bool(data.get("enabled")), data.get("passcode") or None)
+                start_phone() if phone.enabled() else stop_phone()
+                self.send_json({"ok": True, "problem": phone_problem})
+            except ValueError as e:
+                self.send_json({"error": str(e)}, 400)
+        elif self.path == "/api/phone/signout":
+            phone.sign_out_all()
+            self.send_json({"ok": True})
         elif self.path == "/api/pull":
             self.start_stream()
             for ev in brain.pull():
@@ -233,7 +373,8 @@ class Handler(BaseHTTPRequestHandler):
         project = projects.get(chat.get("project_id"))
         chat_files = (project["files"] if project else []) + [f for t in turns for f in t.get("attachments", [])]
         persona = next((p for p in settings.get()["personas"] if p["id"] == data.get("persona")), None)
-        reply = {"role": "assistant", "content": "", "thinking": "", "tools": [], "mode": mode, "code": []}
+        reply = {"role": "assistant", "content": "", "thinking": "", "tools": [], "mode": mode, "code": [],
+                 "found": [], "saved": []}
         if persona:
             reply["persona"] = persona["name"]
 
@@ -264,6 +405,10 @@ class Handler(BaseHTTPRequestHandler):
                             reply["content"] = ""
                     elif kind == "error":
                         reply["error"] = ev["text"]
+                    elif kind == "found":
+                        reply["found"] = ev["files"]
+                    elif kind == "saved":
+                        reply["saved"].append({"path": ev["path"], "name": ev["name"]})
                     elif kind == "approve":
                         reply["code"].append({"id": ev["id"], "code": ev["code"]})
                     elif kind == "code_result":
@@ -322,9 +467,93 @@ def make_server(port):
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
 
+# ---------- phone access ----------
+class PhoneHandler(Handler):
+    """The same app, for a phone on the home Wi-Fi. Everything needs the passcode first."""
+    remote = True
+
+    def signed_in(self):
+        return phone.valid(self.headers.get("Cookie"))
+
+    def do_GET(self):
+        if self.path.split("?")[0] == "/login":
+            body = phone.LOGIN_PAGE.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif not self.signed_in():
+            if self.path == "/":
+                self.send_response(302)
+                self.send_header("Location", "/login")
+                self.end_headers()
+            else:
+                self.send_json({"error": "Sign in first."}, 401)
+        else:
+            super().do_GET()
+
+    def do_POST(self):
+        if self.path == "/login":
+            length = min(int(self.headers.get("Content-Length", 0)), 4096)
+            try:
+                code = json.loads(self.rfile.read(length) or b"{}").get("passcode", "")
+            except ValueError:
+                code = ""
+            if not self.allowed():
+                self.send_json({"error": "Not allowed here."}, 403)
+                return
+            token, problem = phone.login(self.client_address[0], code)
+            if not token:
+                self.send_json({"ok": False, "error": problem}, 401)
+                return
+            body = json.dumps({"ok": True}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Set-Cookie", f"{phone.COOKIE}={token}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif not self.signed_in():
+            self.send_json({"error": "Sign in first."}, 401)
+        else:
+            super().do_POST()
+
+
+phone_server, phone_problem = None, ""
+
+
+def start_phone():
+    global phone_server, phone_problem
+    if phone_server:
+        return
+    try:
+        phone_server = ThreadingHTTPServer(("0.0.0.0", phone.PORT), PhoneHandler)
+        phone_problem = ""
+        threading.Thread(target=phone_server.serve_forever, daemon=True).start()
+    except OSError as e:
+        phone_server, phone_problem = None, f"Couldn't start phone access: port {phone.PORT} is busy ({e.strerror})."
+
+
+def stop_phone():
+    global phone_server
+    if phone_server:
+        server, phone_server = phone_server, None
+        threading.Thread(target=lambda: (server.shutdown(), server.server_close()), daemon=True).start()
+
+
+def start_background():
+    """Called once at launch: phone access (if on) and refreshing 'My files' a little after start-up."""
+    if phone.enabled():
+        start_phone()
+    if library.folders():
+        threading.Timer(20, index_all).start()
+
+
 def main():
     port = CONFIG.get("port", 7860)
     server = make_server(port)
+    start_background()
     url = f"http://127.0.0.1:{port}"
     print(f"Chat window running at {url}  (close this window to stop it)")
     threading.Timer(1, lambda: webbrowser.open(url)).start()

@@ -12,7 +12,9 @@ from pathlib import Path
 import ollama
 
 import coderun
+import docs
 import files
+import library
 import memory
 import settings
 import tools
@@ -77,6 +79,8 @@ class Brain:
         entry = next((e for e in CONFIG["auto_models"] if e["model"] == name), None)
         self.context_length = entry["context_length"] if entry else CONFIG["context_length"]
         self.size_gb = entry["size_gb"] if entry else None
+        # can this model look at pictures itself? (Qwen3.5 can; older models use the separate picture model)
+        self.vision = bool(entry.get("vision")) if entry else ("qwen3.5" in name or "-vl" in name)
 
     def system_message(self, st, persona=None, project=None, code=False, voice=False):
         """Instructions for the model: personality (or persona) + answer length + project + memory + date."""
@@ -122,7 +126,10 @@ class Brain:
                 yield {"status": p.status, "completed": p.completed or 0, "total": p.total or 0}
             yield {"status": "done"}
         except Exception as e:
-            yield {"status": "error", "error": str(e)}
+            msg = str(e)
+            if "newer version" in msg.lower() or "412" in msg:
+                msg = "This model needs a newer Ollama. Download the latest from ollama.com, install it, then reopen Local AI"
+            yield {"status": "error", "error": msg}
 
     def ensure_model(self, name, size_gb):
         """Download a model if it's missing. Yields 'stage' events with progress."""
@@ -141,6 +148,49 @@ class Brain:
                     last = pct
                     yield {"type": "stage", "text": f"Downloading the picture model… {pct}% of {p.total / 1e9:.1f} GB (once)"}
 
+    # ---------- My files ----------
+    def ensure_embedder(self):
+        """The small model that indexes and searches the user's folders (downloaded once, ~300 MB)."""
+        name = CONFIG["embedding_model"]["model"]
+        if name not in self.installed_models() and f"{name}:latest" not in self.installed_models():
+            for _ in self.client.pull(name, stream=True):
+                pass
+        return name
+
+    def index_folder(self, folder_id):
+        library.status[folder_id] = {"state": "indexing", "message": "Getting the search model ready (300 MB, once)…"}
+        try:
+            name = self.ensure_embedder()
+        except Exception as e:
+            library.status[folder_id] = {"state": "error", "message": f"Couldn't download the search model ({e})"}
+            return
+        library.index_folder(self.client, name, folder_id)
+
+    def search_files(self, query):
+        if not any(f.get("chunks") for f in library.folders()):
+            return []
+        return library.search(self.client, self.ensure_embedder(), query)
+
+    @staticmethod
+    def files_prompt(text, hits):
+        if not hits:
+            notes = "(Nothing relevant was found in the user's files.)"
+        else:
+            notes = "\n\n".join(f"[{i}] {Path(h['file']).name}" + (f" (page {h['page']})" if h.get("page") else "")
+                                 + f", in {h['folder']}\n{h['text']}" for i, h in enumerate(hits, 1))
+        return (f"Passages from the user's own files:\n\n{notes}\n\n---\nAnswer using these passages. Say which file "
+                f"(and page) each fact comes from, like [1]. If they don't contain the answer, say so plainly.\n\n"
+                f"Question: {text}")
+
+    @staticmethod
+    def found_event(hits):
+        seen, out = set(), []
+        for h in hits:
+            if h["file"] not in seen:
+                seen.add(h["file"])
+                out.append({"path": h["file"], "name": Path(h["file"]).name, "page": h.get("page")})
+        return {"type": "found", "files": out}
+
     def warm_up(self):
         """Load the model into memory in the background, so the first answer starts quickly."""
         try:
@@ -148,11 +198,19 @@ class Brain:
         except Exception:
             pass
 
-    def installed_models(self):
+    def installed_models(self, sizes=False):
         try:
-            return sorted(m.model for m in self.client.list().models)
+            models = self.client.list().models
         except Exception:
             return []
+        if sizes:
+            return sorted(({"name": m.model, "gb": round((m.size or 0) / 1e9, 1)} for m in models), key=lambda m: m["name"])
+        return sorted(m.model for m in models)
+
+    def delete_model(self, name):
+        if name == self.model:
+            raise ValueError("That's the model in use.")
+        self.client.delete(name)
 
     # ---------- web research ----------
     def plan_queries(self, text):
@@ -257,7 +315,7 @@ class Brain:
         content, use_tools = text, True
         model, context_length = self.model, self.context_length
         images = files.images_for(attachments or [])
-        if images:  # pictures need the vision model; it doesn't use tools or deep thinking
+        if images and not self.vision:  # this model can't see pictures: use the separate picture model
             vm = CONFIG["vision_model"]
             model, context_length, think = vm["model"], vm["context_length"], False
             try:
@@ -266,8 +324,10 @@ class Brain:
                 hint = " Ollama may need updating: download the latest from ollama.com." if "newer" in str(e).lower() or "412" in str(e) else ""
                 yield {"type": "error", "text": f"Couldn't download the picture model ({e}).{hint}"}
                 return
+        have_files = any(f.get("chunks") for f in library.folders())
         tool_list = [t.TOOL for n, t in self.tools.items()
-                     if (n != "remember" or st["use_memory"]) and (n != "run_python" or allow_code)]
+                     if (n != "remember" or st["use_memory"]) and (n != "run_python" or allow_code)
+                     and (n != "search_my_files" or have_files)]
 
         # "remember that …": save it straight away (small models don't always call the tool)
         fact = memory.explicit_request(text) if st["use_memory"] else None
@@ -275,6 +335,12 @@ class Brain:
             yield {"type": "tool", "name": "remember", "args": {"fact": fact}}
             tool_list = [t for t in tool_list if t["function"]["name"] != "remember"]
         try:
+            if mode == "files":
+                yield {"type": "tool", "name": "search_my_files", "args": {"query": text}}
+                hits = self.search_files(text)
+                yield self.found_event(hits)
+                yield {"type": "stage", "text": "Writing the answer…"}
+                content, use_tools = self.files_prompt(text, hits), False
             if mode in ("web", "research"):
                 deep = mode == "research"
                 if deep:
@@ -295,7 +361,8 @@ class Brain:
                 yield {"type": "stage", "text": "Writing the report…" if deep else "Writing the answer…"}
                 content, use_tools = self.web_prompt(text, sources, deep), False
         except Exception as e:
-            yield {"type": "error", "text": f"Web search failed ({e}). Answering without it."}
+            what = "Searching your files" if mode == "files" else "Web search"
+            yield {"type": "error", "text": f"{what} failed ({e}). Answering without it."}
 
         if attachments:
             budget = int(context_length * 3 * (0.35 if content != text else 0.55))  # ~3 characters per token
@@ -342,6 +409,25 @@ class Brain:
                     name, args = call.function.name, dict(call.function.arguments or {})
                     if name == "run_python":
                         result = yield from self.run_code(args.get("code", ""), attachments, approve)
+                        messages.append({"role": "tool", "content": result, "tool_name": name})
+                        continue
+                    if name == "search_my_files":
+                        yield {"type": "tool", "name": name, "args": args}
+                        try:
+                            hits = self.search_files(args.get("query", text))
+                            yield self.found_event(hits)
+                            result = self.files_prompt(args.get("query", text), hits)
+                        except Exception as e:
+                            result = f"Error searching files: {e}"
+                        messages.append({"role": "tool", "content": result, "tool_name": name})
+                        continue
+                    if name == "save_file":
+                        try:
+                            path = docs.save(args.get("filename", "Document.docx"), args.get("content", ""))
+                            yield {"type": "saved", "path": str(path), "name": path.name}
+                            result = f"Saved as {path.name} in Downloads/Local AI. The user can open it from the chat."
+                        except Exception as e:
+                            result = f"Couldn't save the file: {e}"
                         messages.append({"role": "tool", "content": result, "tool_name": name})
                         continue
                     yield {"type": "tool", "name": name, "args": args}

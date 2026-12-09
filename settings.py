@@ -53,7 +53,7 @@ def update(changes):
         s["temperature"] = round(min(1.5, max(0.0, float(changes["temperature"]))), 2)
     if changes.get("answer_length") in LENGTHS:
         s["answer_length"] = changes["answer_length"]
-    if changes.get("default_mode") in ("auto", "web", "research"):
+    if changes.get("default_mode") in ("auto", "web", "research", "files"):
         s["default_mode"] = changes["default_mode"]
     if isinstance(changes.get("use_memory"), bool):
         s["use_memory"] = changes["use_memory"]
