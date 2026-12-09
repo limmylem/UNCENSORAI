@@ -63,7 +63,7 @@ if [ -n "$LATEST" ] && [ "$LATEST" -gt "$CURRENT" ]; then
   rm -rf "$TMP"
 fi
 APPDIR="$BUNDLED"
-[ "$(ver "$UPD")" -gt "$(ver "$BUNDLED")" ] && APPDIR="$UPD"
+[ -f "$UPD/app.py" ] && [ "$(ver "$UPD")" -ge "$(ver "$BUNDLED")" ] && APPDIR="$UPD"
 echo "running code from $APPDIR"
 
 # 4. Python packages: first launch, or after an update changes them
