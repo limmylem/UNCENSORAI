@@ -5,11 +5,13 @@ import importlib
 import json
 import os
 import pkgutil
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import ollama
 
+import coderun
 import files
 import memory
 import settings
@@ -17,6 +19,12 @@ import tools
 
 HERE = Path(__file__).parent
 CONFIG = json.loads((HERE / "config.json").read_text())
+
+KEEP_LOADED = "30m"  # keep the model in memory between messages so answers start quickly
+SEARCH_HINT = ("When a question needs current or factual information you are unsure about, use the web_search "
+               "tool, then fetch_page to read the most relevant results, and cite the URLs you used.")
+CODE_HINT = ("For calculations, statistics, dates or anything with numbers, and for analysing attached data files "
+             "or making charts, use the run_python tool rather than working it out in your head.")
 
 QUERY_SCHEMA = {
     "type": "object",
@@ -68,9 +76,22 @@ class Brain:
         self.context_length = entry["context_length"] if entry else CONFIG["context_length"]
         self.size_gb = entry["size_gb"] if entry else None
 
-    def system_message(self, st):
-        """Instructions for the model: personality + answer length + what it remembers + today's date."""
-        parts = [st["system_prompt"] or CONFIG["system_prompt"], settings.LENGTHS[st["answer_length"]]]
+    def system_message(self, st, persona=None, project=None, code=False):
+        """Instructions for the model: personality (or persona) + answer length + project + memory + date."""
+        if persona:
+            parts = [settings.BASE_RULES, persona["prompt"], SEARCH_HINT]
+        else:
+            parts = [st["system_prompt"] or CONFIG["system_prompt"]]
+        parts.append(settings.LENGTHS[st["answer_length"]])
+        if code:
+            parts.append(CODE_HINT)
+        if project:
+            p = f"This chat is part of the user's project \"{project['name']}\"."
+            if project.get("instructions"):
+                p += f" Project instructions (follow them):\n{project['instructions']}"
+            if project.get("files"):
+                p += "\nProject files available to you: " + ", ".join(f["name"] for f in project["files"]) + "."
+            parts.append(p)
         if st["use_memory"]:
             facts = memory.all_items()
             if facts:
@@ -117,6 +138,13 @@ class Brain:
                 if pct != last:
                     last = pct
                     yield {"type": "stage", "text": f"Downloading the picture model… {pct}% of {p.total / 1e9:.1f} GB (once)"}
+
+    def warm_up(self):
+        """Load the model into memory in the background, so the first answer starts quickly."""
+        try:
+            self.client.generate(model=self.model, prompt="", keep_alive=KEEP_LOADED)
+        except Exception:
+            pass
 
     def installed_models(self):
         try:
@@ -200,12 +228,30 @@ class Brain:
         return f"Web research notes:\n\n{notes}\n\n---\n{how}\n\nQuestion: {text}"
 
     # ---------- chatting ----------
-    def ask(self, history, text, mode="auto", think=False, attachments=None):
+    def run_code(self, code, attachments, approve):
+        """Show the code, wait for the user to click Run or Skip, run it, and report back."""
+        rid = uuid.uuid4().hex[:12]
+        yield {"type": "approve", "id": rid, "code": code}
+        if not code.strip() or not approve(rid):
+            yield {"type": "code_result", "id": rid, "ran": False, "output": "", "images": []}
+            return "The user chose not to run this code. Answer without running code, or ask what they'd prefer."
+        yield {"type": "stage", "text": "Running the code…"}
+        r = coderun.run(code, attachments)
+        yield {"type": "code_result", "id": rid, "ran": True, "ok": r["ok"], "output": r["output"], "images": r["images"]}
+        charts = f"\n{len(r['images'])} chart(s) were created and are shown to the user." if r["images"] else ""
+        return (r["output"] or "(The code printed nothing.)") + charts
+
+    def ask(self, history, text, mode="auto", think=False, attachments=None, persona=None, project=None,
+            approve=None):
         """Run one user turn. history: earlier turns of this chat, as [{'role', 'content'}, ...].
         mode: 'auto' (the model decides when to search), 'web' (quick search first)
         or 'research' (several searches, many pages, long report). Yields events for the window:
-        stage, tool, thinking, token, done, error. attachments: files in this chat [{'id', 'name'}]."""
+        stage, tool, thinking, token, done, error, approve, code_result.
+        attachments: files in this chat (and its project) [{'id', 'name'}].
+        persona / project: dicts from settings / projects. approve(request_id) -> bool asks the user
+        whether to run code; without it the AI isn't offered code running."""
         st = settings.get()
+        allow_code = bool(approve) and st["allow_code"]
         content, use_tools = text, True
         model, context_length = self.model, self.context_length
         images = files.images_for(attachments or [])
@@ -218,7 +264,8 @@ class Brain:
                 hint = " Ollama may need updating: download the latest from ollama.com." if "newer" in str(e).lower() or "412" in str(e) else ""
                 yield {"type": "error", "text": f"Couldn't download the picture model ({e}).{hint}"}
                 return
-        tool_list = [t.TOOL for n, t in self.tools.items() if n != "remember" or st["use_memory"]]
+        tool_list = [t.TOOL for n, t in self.tools.items()
+                     if (n != "remember" or st["use_memory"]) and (n != "run_python" or allow_code)]
 
         # "remember that …": save it straight away (small models don't always call the tool)
         fact = memory.explicit_request(text) if st["use_memory"] else None
@@ -256,7 +303,7 @@ class Brain:
                 content = (f"The user has attached these files. Use them to answer, and say which page or part "
                            f"you're drawing on when it helps.\n\n{block}\n\n---\n{content}")
 
-        messages = [self.system_message(st)]
+        messages = [self.system_message(st, persona, project, allow_code and use_tools and not images)]
         messages += [{"role": t["role"], "content": t["content"]} for t in history[-40:] if t.get("content")]
         if images:
             content = (f"(The user has shared {len(images)} picture{'s' if len(images) > 1 else ''} in this chat, "
@@ -273,6 +320,7 @@ class Brain:
                     tools=tool_list if use_tools and not images else None,
                     options={"num_ctx": context_length, "temperature": st["temperature"]},
                     think=think,
+                    keep_alive=KEEP_LOADED,
                     stream=True,
                 )
                 for chunk in stream:
@@ -290,6 +338,10 @@ class Brain:
                     return
                 for call in calls:
                     name, args = call.function.name, dict(call.function.arguments or {})
+                    if name == "run_python":
+                        result = yield from self.run_code(args.get("code", ""), attachments, approve)
+                        messages.append({"role": "tool", "content": result, "tool_name": name})
+                        continue
                     yield {"type": "tool", "name": name, "args": args}
                     try:
                         result = self.tools[name].run(**args)

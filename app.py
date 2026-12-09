@@ -12,12 +12,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import chats
 import files
 import memory
+import projects
 import settings
 from brain import CONFIG, HERE, Brain
 
 brain = Brain()
 lock = threading.Lock()        # one answer at a time
 stop = threading.Event()       # set by the Stop button
+approvals = {}                 # code-run requests waiting for the user: id -> {"event", "run"}
+threading.Thread(target=brain.warm_up, daemon=True).start()
 PAGE = (HERE / "ui" / "index.html").read_bytes()
 VERSION = (HERE / "VERSION").read_text().strip() if (HERE / "VERSION").exists() else "dev"
 
@@ -73,6 +76,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/search?"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("q", [""])[0]
             self.send_json(chats.search(q))
+        elif self.path == "/api/projects":
+            self.send_json(projects.all_projects())
         elif self.path == "/api/chats":
             self.send_json(chats.list_all())
         elif self.path.startswith("/api/chats/"):
@@ -89,6 +94,20 @@ class Handler(BaseHTTPRequestHandler):
         data = json.loads(self.rfile.read(length) or b"{}")
         if self.path == "/api/stop":
             stop.set()
+            for a in list(approvals.values()):
+                a["event"].set()
+            self.send_json({"ok": True})
+        elif self.path == "/api/approve":
+            a = approvals.get(data.get("id"))
+            if a:
+                a["run"] = bool(data.get("run"))
+                a["event"].set()
+            self.send_json({"ok": bool(a)})
+        elif self.path == "/api/project":
+            self.send_json(projects.save(data))
+        elif self.path == "/api/project/delete":
+            projects.delete(data.get("id"))
+            chats.unassign_project(data.get("id"))
             self.send_json({"ok": True})
         elif self.path == "/api/delete":
             chat = chats.load(data.get("id"))
@@ -139,7 +158,10 @@ class Handler(BaseHTTPRequestHandler):
     def chat(self, data):
         """Answer a message. Also handles regenerate (redo the last answer) and edit (change an earlier message)."""
         chat = chats.load(data.get("chat_id")) if data.get("chat_id") else None
-        chat = chat or chats.new()
+        if not chat:
+            chat = chats.new()
+            if projects.get(data.get("project_id")):
+                chat["project_id"] = data["project_id"]
         turns = chat["turns"]
         attached = []
         if data.get("regenerate"):
@@ -172,15 +194,24 @@ class Handler(BaseHTTPRequestHandler):
         if attached:
             user_turn["attachments"] = attached
         turns.append(user_turn)
-        chat_files = [f for t in turns for f in t.get("attachments", [])]  # every file in this chat
-        reply = {"role": "assistant", "content": "", "thinking": "", "tools": [], "mode": mode}
+        project = projects.get(chat.get("project_id"))
+        chat_files = (project["files"] if project else []) + [f for t in turns for f in t.get("attachments", [])]
+        persona = next((p for p in settings.get()["personas"] if p["id"] == data.get("persona")), None)
+        reply = {"role": "assistant", "content": "", "thinking": "", "tools": [], "mode": mode, "code": []}
+        if persona:
+            reply["persona"] = persona["name"]
+
+        def approve(rid):  # wait for the Run / Skip click (or Stop)
+            approvals[rid] = {"event": threading.Event(), "run": False}
+            approvals[rid]["event"].wait(timeout=1800)
+            return approvals.pop(rid)["run"] and not stop.is_set()
 
         self.start_stream()
         with lock:
             stop.clear()
-            events = brain.ask(history, text, mode, think, chat_files)
+            events = brain.ask(history, text, mode, think, chat_files, persona, project, approve)
             try:
-                self.emit({"type": "chat", "id": chat["id"], "title": chat["title"]})
+                self.emit({"type": "chat", "id": chat["id"], "title": chat["title"], "project_id": chat.get("project_id")})
                 for ev in events:
                     if stop.is_set():
                         reply["stopped"] = True
@@ -196,6 +227,12 @@ class Handler(BaseHTTPRequestHandler):
                             reply["content"] = ""
                     elif kind == "error":
                         reply["error"] = ev["text"]
+                    elif kind == "approve":
+                        reply["code"].append({"id": ev["id"], "code": ev["code"]})
+                    elif kind == "code_result":
+                        for c in reply["code"]:
+                            if c["id"] == ev["id"]:
+                                c.update({k: ev.get(k) for k in ("ran", "ok", "output", "images")})
                     self.emit(ev)
             except (BrokenPipeError, ConnectionResetError):
                 reply["stopped"] = True

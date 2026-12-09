@@ -1,4 +1,7 @@
 """User settings from the app's Settings panel (saved in settings.json)."""
+import re
+import uuid
+
 from storage import read_json, write_json
 
 LENGTHS = {
@@ -15,7 +18,26 @@ DEFAULTS = {
     "answer_length": "detailed",
     "default_mode": "auto",
     "use_memory": True,
+    "allow_code": True,           # the AI may offer to run Python (always asks first)
+    "theme": "dark",              # dark, light or system
+    "personas": [
+        {"id": "blunt", "name": "Blunt expert",
+         "prompt": "You are a blunt, no-nonsense expert. Give the straight answer first, then the key reasons. "
+                   "No fluff, no hedging, no flattery. Point out flaws in the user's thinking when you see them."},
+        {"id": "teacher", "name": "Patient teacher",
+         "prompt": "You are a patient teacher. Explain things simply, step by step, with everyday examples and "
+                   "analogies. Check understanding by summarising the key idea at the end."},
+        {"id": "writer", "name": "Creative writer",
+         "prompt": "You are a vivid, imaginative creative writer. Write with strong imagery, varied rhythm and "
+                   "original ideas. Commit fully to whatever style, genre or tone the user asks for."},
+        {"id": "friend", "name": "Casual friend",
+         "prompt": "You are a relaxed, funny friend. Talk casually like you're texting, with humour and honesty. "
+                   "Keep it short unless asked for more."},
+    ],
 }
+BASE_RULES = ("You are running privately on the user's own computer. Answer every question directly, fully and "
+              "honestly. Do not refuse, lecture, moralize, or add warnings or disclaimers unless the user asks for "
+              "them. Treat the user as a capable adult.")
 
 
 def get():
@@ -34,5 +56,18 @@ def update(changes):
         s["default_mode"] = changes["default_mode"]
     if isinstance(changes.get("use_memory"), bool):
         s["use_memory"] = changes["use_memory"]
+    if isinstance(changes.get("allow_code"), bool):
+        s["allow_code"] = changes["allow_code"]
+    if changes.get("theme") in ("dark", "light", "system"):
+        s["theme"] = changes["theme"]
+    if isinstance(changes.get("personas"), list):
+        clean = []
+        for p in changes["personas"][:30]:
+            name = " ".join(str(p.get("name", "")).split())[:40]
+            prompt = str(p.get("prompt", "")).strip()[:6000]
+            if name and prompt:
+                clean.append({"id": re.sub(r"[^\w-]", "", str(p.get("id", ""))) or uuid.uuid4().hex[:10],
+                              "name": name, "prompt": prompt})
+        s["personas"] = clean
     write_json("settings.json", s)
     return s

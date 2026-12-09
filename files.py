@@ -21,6 +21,9 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
                ".webp": "image/webp", ".bmp": "image/bmp"}
 
 
+DATA_TYPES = {".csv", ".tsv", ".xlsx", ".xlsm", ".xls", ".json"}  # also kept as-is so code can open them
+
+
 class FileError(Exception):
     pass
 
@@ -51,6 +54,25 @@ def extract(name, data):
             for row in table.rows:
                 parts.append(" | ".join(c.text.strip() for c in row.cells))
         return "\n\n".join(parts), None
+    if ext in (".xlsx", ".xlsm"):
+        import openpyxl
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        except Exception as e:
+            raise FileError(f"Couldn't read this spreadsheet ({e}).")
+        parts = []
+        for ws in wb.worksheets:
+            rows = []
+            for i, row in enumerate(ws.iter_rows(values_only=True)):
+                if i >= 300:
+                    rows.append("…(more rows; use run_python to analyse the whole sheet)")
+                    break
+                if any(v is not None for v in row):
+                    rows.append(", ".join("" if v is None else str(v) for v in row))
+            parts.append(f"[Sheet: {ws.title}]\n" + "\n".join(rows))
+        return "\n\n".join(parts), None
+    if ext == ".xls":
+        raise FileError("Old .xls spreadsheets aren't supported. Save it as .xlsx or CSV first.")
     if ext == ".doc":
         raise FileError("Old .doc files aren't supported. Open it in Word or Pages and save it as .docx or PDF.")
     if ext in TEXT_TYPES or not ext:
@@ -81,9 +103,17 @@ def save(name, data):
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if not text:
         raise FileError("This file looks empty.")
-    item = {"id": uuid.uuid4().hex, "name": name, "pages": pages, "chars": len(text), "created": time.time()}
-    write_json(f"files/{item['id']}.json", {**item, "text": text})
+    item = {"id": uuid.uuid4().hex, "name": name, "pages": pages, "chars": len(text), "created": time.time(),
+            "kind": "data" if ext in DATA_TYPES else "doc"}
+    stored = {**item, "text": text}
+    if ext in DATA_TYPES:
+        stored["raw"] = base64.b64encode(data).decode()
+    write_json(f"files/{item['id']}.json", stored)
     return item
+
+
+def raw_bytes(f):
+    return base64.b64decode(f["raw"])
 
 
 def load(file_id):

@@ -48,7 +48,8 @@ def list_all():
     for f in DIR.glob("*.json") if DIR.exists() else []:
         try:
             c = json.loads(f.read_text())
-            out.append({"id": c["id"], "title": c["title"] or "New chat", "updated": c["updated"]})
+            out.append({"id": c["id"], "title": c["title"] or "New chat", "updated": c["updated"],
+                        "project_id": c.get("project_id")})
         except (OSError, ValueError, KeyError):
             continue
     return sorted(out, key=lambda c: c["updated"], reverse=True)
@@ -79,3 +80,15 @@ def search(query):
                 break
         out.append({"id": c["id"], "title": c["title"] or "New chat", "updated": c["updated"], "snippet": snippet})
     return sorted(out, key=lambda c: c["updated"], reverse=True)[:50]
+
+
+def unassign_project(project_id):
+    """When a project is deleted, its chats stay but move out of it."""
+    for f in DIR.glob("*.json") if DIR.exists() else []:
+        try:
+            c = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if c.get("project_id") == project_id:
+            c["project_id"] = None
+            save(c)

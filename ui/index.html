@@ -9,6 +9,15 @@
     --bg: #15161a; --panel: #1d1f24; --side: #111215; --line: #2a2d34; --text: #e6e6e6; --muted: #8b8f98;
     --me: #2f5fd0; --accent: #6b9cff; --code: #111215; --green: #8fd6a8; --purple: #c3a6ff; --red: #ff7b7b;
   }
+  body.light {
+    --bg: #ffffff; --panel: #f2f3f5; --side: #f7f7f8; --line: #e1e3e8; --text: #1c1e23; --muted: #6a6f78;
+    --me: #2f5fd0; --accent: #3d6fe0; --code: #eef0f3; --green: #bfe8cc; --purple: #dccbff; --red: #d9534f;
+  }
+  body.light .bubble th { background: #eceef2; }
+  body.light .item.active { background: #e8eaef; }
+  body.light #send, body.light .pbtn.primary, body.light .editbox button.primary { color: #fff; }
+  body.light .item.hit mark { background: #ffe69a; color: #3a2c00; }
+  body.light .item button.confirm, body.light #send.stop { color: #fff; }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -40,6 +49,52 @@
   .item:hover button, .item button.confirm { display: block; }
   .item button:hover { color: var(--red); }
   .item button.confirm { color: #1a0b0b; background: var(--red); padding: 1px 7px; }
+  .projrow { display: flex; align-items: center; gap: 6px; border-radius: 8px; padding: 7px 8px; cursor: pointer; font-size: 14px; }
+  .projrow:hover { background: var(--panel); }
+  .projrow span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .projrow small { color: var(--muted); }
+  .projrow.add { color: var(--muted); }
+  #projhead { padding: 4px 8px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  #projhead .back { background: none; border: none; color: var(--muted); cursor: pointer; padding: 4px 0; font-size: 13px; }
+  #projhead .back:hover { color: var(--text); }
+  #projhead .name { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 15px; }
+  #projhead .name span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #projhead .name button { background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px;
+                           cursor: pointer; font-size: 12px; padding: 2px 8px; }
+  #projhead .name button:hover { color: var(--text); }
+  .codecard { border: 1px solid var(--line); border-radius: 10px; margin: 0 0 10px; overflow: hidden; }
+  .codecard .head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--code);
+                    font-size: 12px; color: var(--muted); }
+  .codecard .head b { color: var(--text); font-weight: 600; }
+  .codecard pre { margin: 0; border-radius: 0; max-height: 320px; }
+  .codecard .ask { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-top: 1px solid var(--line);
+                   font-size: 13px; }
+  .codecard .ask button { border-radius: 8px; padding: 5px 14px; cursor: pointer; border: 1px solid var(--line);
+                          background: var(--panel); color: var(--text); }
+  .codecard .ask button.run { background: var(--green); border-color: var(--green); color: #0b1f12; font-weight: 600; }
+  .codecard .out { border-top: 1px solid var(--line); padding: 8px 10px; font-size: 13px; }
+  .codecard .out pre { background: none; padding: 0; max-height: 240px; white-space: pre-wrap; }
+  .codecard .out.fail { color: var(--red); }
+  .codecard .skipped { color: var(--muted); font-size: 12px; padding: 6px 10px; border-top: 1px solid var(--line); }
+  img.chart { display: block; max-width: 100%; border-radius: 8px; margin: 8px 0 0; background: #fff; cursor: zoom-in; }
+  .persona-tag { font-size: 11px; color: var(--muted); margin: 0 0 4px; }
+  #persona { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+             padding: 6px 8px; font: inherit; font-size: 13px; max-width: 180px; }
+  #projempty { text-align: center; color: var(--muted); margin-top: 12vh; }
+  #projempty h2 { color: var(--text); margin-bottom: 4px; }
+  #projempty .inst { white-space: pre-wrap; text-align: left; max-width: 560px; margin: 12px auto; font-size: 13px;
+                     border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; max-height: 160px; overflow: hidden; }
+  .personarow { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line);
+                border-radius: 8px; margin-bottom: 4px; font-size: 14px; }
+  .personarow span { flex: 1; }
+  .personaedit { border: 1px solid var(--accent); border-radius: 8px; padding: 8px; margin-bottom: 6px; }
+  .personaedit input { width: 100%; margin-bottom: 6px; }
+  .personaedit textarea { min-height: 90px; }
+  #projfiles { list-style: none; padding: 0; margin: 0 0 8px; }
+  #projfiles li { display: flex; gap: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px;
+                  margin-bottom: 4px; font-size: 14px; }
+  #projfiles li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #projfiles li button { background: none; border: none; color: var(--muted); cursor: pointer; }
   #sideempty { color: var(--muted); font-size: 13px; padding: 8px; }
 
   /* main column */
@@ -205,6 +260,7 @@
         <button data-mode="research" title="Several searches, reads many pages, writes a detailed report">📚 Research</button>
       </div>
       <button id="think" title="Think step by step before answering. Slower, but better for hard questions">🧠 Deep think</button>
+      <select id="persona" title="Who the AI should be (manage personas in Settings)"></select>
       <span id="modehint"></span>
     </div>
     <div id="pending"></div>
@@ -217,6 +273,21 @@
   </div></footer>
 </div>
 
+<div id="projmodal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:45;align-items:center;justify-content:center"><div class="panel">
+  <h2 id="projtitle">New project</h2>
+  <p class="help">Chats in a project share its instructions and files.</p>
+  <h3>Name</h3>
+  <div class="row"><input type="text" id="projname" placeholder="e.g. Car research"></div>
+  <h3>Instructions</h3>
+  <p class="help">What the AI should know or do in every chat in this project.</p>
+  <textarea id="projinst" placeholder="e.g. I drive a 2016 Ford Focus 1.0 EcoBoost. Give answers that apply to that car."></textarea>
+  <h3>Files</h3>
+  <p class="help">PDFs, Word, text files, spreadsheets or pictures that every chat in this project can use.</p>
+  <ul id="projfiles"></ul>
+  <div class="row"><button class="pbtn" id="projaddfile">📎 Add files</button><input id="projfileinput" type="file" multiple hidden></div>
+  <div class="foot"><button class="pbtn danger" id="projdelete" style="margin-right:auto">Delete project</button>
+    <button class="pbtn" id="projcancel">Cancel</button><button class="pbtn primary" id="projsave">Save</button></div>
+</div></div>
 <div id="lightbox"><img alt=""></div>
 <div id="drop">Drop files to attach them</div>
 <div id="settings"><div class="panel">
@@ -238,7 +309,22 @@
     <button class="pbtn" data-v="auto">Auto</button><button class="pbtn" data-v="web">🌐 Web</button><button class="pbtn" data-v="research">📚 Research</button>
   </div>
 
-  <h3>Personality and instructions</h3>
+  <h3>Theme</h3>
+  <div class="row choice" id="themes">
+    <button class="pbtn" data-v="dark">🌙 Dark</button><button class="pbtn" data-v="light">☀️ Light</button><button class="pbtn" data-v="system">Match my Mac</button>
+  </div>
+
+  <h3>Personas</h3>
+  <p class="help">Saved personalities you can switch between with the menu next to the message box.</p>
+  <div id="personalist"></div>
+  <div class="row"><button class="pbtn" id="addpersona">＋ Add persona</button></div>
+
+  <h3>Calculator and data</h3>
+  <label class="switch"><input type="checkbox" id="allowcode"> Let the AI run Python code for maths, spreadsheets and charts</label>
+  <p class="help" style="margin-top:6px">It always shows you the code and waits for you to click <b>Run</b>. The code runs on your Mac
+    with your user's permissions, so skip anything you don't understand or didn't ask for.</p>
+
+  <h3>Default personality</h3>
   <p class="help">Tells the AI who to be and how to behave in every chat. For example: "You are a blunt,
     sarcastic expert" or "Always answer in British English".</p>
   <textarea id="prompt"></textarea>
@@ -259,6 +345,7 @@ const $ = id => document.getElementById(id);
 const log = $("log"), input = $("input"), send = $("send"), banner = $("banner");
 let busy = false, downloading = false;
 let currentId = null, turns = [];
+let currentProject = null, projectList = [];
 const EMPTY = `<div id="empty"><h2>What do you want to know?</h2><div>Runs privately on your Mac.</div>
   <ul><li><b>🌐 Web</b>: searches the internet for every message</li>
   <li><b>📚 Research</b>: several searches, reads many pages, writes a detailed report</li>
@@ -281,10 +368,35 @@ function groupName(ts) {
 async function loadSidebar() {
   document.body.classList.toggle("haschat", !!currentId);
   if ($("search").value.trim()) return runSearch();
-  let list = [];
-  try { list = await (await fetch("/api/chats")).json(); } catch {}
+  let all = [];
+  try { [all, projectList] = await Promise.all([(await fetch("/api/chats")).json(), (await fetch("/api/projects")).json()]); } catch {}
   const box = $("chats"); box.innerHTML = "";
-  if (!list.length) { box.innerHTML = '<div id="sideempty">Your chats will appear here.</div>'; return; }
+  const proj = projectList.find(p => p.id === currentProject);
+  if (currentProject && !proj) currentProject = null;
+  let list;
+  if (proj) {
+    const head = document.createElement("div"); head.id = "projhead";
+    head.innerHTML = `<button class="back">← All chats</button><div class="name">📁 <span></span><button>Edit</button></div>`;
+    head.querySelector("span").textContent = proj.name;
+    head.querySelector(".back").onclick = () => { if (busy) return; currentProject = null; currentId = null; turns = []; render(); loadSidebar(); };
+    head.querySelector(".name button").onclick = () => openProject(proj);
+    box.appendChild(head);
+    list = all.filter(c => c.project_id === proj.id);
+    if (!list.length) box.insertAdjacentHTML("beforeend", '<div id="sideempty">No chats in this project yet.</div>');
+  } else {
+    box.insertAdjacentHTML("beforeend", '<div class="group">Projects</div>');
+    for (const p of projectList) {
+      const n = all.filter(c => c.project_id === p.id).length;
+      const r = document.createElement("div"); r.className = "projrow";
+      r.innerHTML = `📁 <span></span><small>${n}</small>`; r.querySelector("span").textContent = p.name;
+      r.onclick = () => enterProject(p.id);
+      box.appendChild(r);
+    }
+    const add = document.createElement("div"); add.className = "projrow add"; add.textContent = "＋ New project";
+    add.onclick = () => openProject(null); box.appendChild(add);
+    list = all.filter(c => !c.project_id);
+    if (!list.length) box.insertAdjacentHTML("beforeend", '<div id="sideempty">Your chats will appear here.</div>');
+  }
   let last = "";
   for (const c of list) {
     const g = groupName(c.updated);
@@ -326,7 +438,7 @@ async function openChat(id, keepSearch) {
   if (busy) return;
   const chat = await (await fetch("/api/chats/" + id)).json();
   if (chat.error) { loadSidebar(); return; }
-  currentId = id; turns = chat.turns; render();
+  currentId = id; turns = chat.turns; currentProject = chat.project_id || null; render();
   if (keepSearch && $("search").value.trim()) runSearch(); else loadSidebar();
   $("chat").scrollTop = $("chat").scrollHeight;
   if (innerWidth < 700) document.body.classList.add("noside");
@@ -337,6 +449,10 @@ function newChat() {
   if (prefs.default_mode) { mode = prefs.default_mode; localStorage.setItem("mode", mode); showControls(); }
 }
 $("newchat").onclick = newChat;
+function enterProject(id) {
+  if (busy) return;
+  currentProject = id; currentId = null; turns = []; render(); loadSidebar(); input.focus();
+}
 
 // ---------- mode + deep think (remembered) ----------
 let mode = localStorage.getItem("mode") || "auto";
@@ -466,6 +582,11 @@ function aiView(turn, isLast) {
     d.querySelector("div").textContent = turn.thinking;
     b.appendChild(d);
   }
+  if (turn.persona) {
+    const t = document.createElement("div"); t.className = "persona-tag"; t.textContent = "🎭 " + turn.persona;
+    b.prepend(t);
+  }
+  for (const c of turn.code || []) b.appendChild(codeCard(c, turn));
   const body = document.createElement("div"); body.className = "body";
   if (turn.content) body.innerHTML = md(turn.content);
   else if (turn.live) body.innerHTML = `<span class="typing">${esc(turn.stage || "…")}</span>`;
@@ -512,9 +633,44 @@ async function readAloud(text, btn) {
   } else { stopReading(); alertBanner("Reading aloud isn't available here."); }
 }
 
+function codeCard(c, turn) {
+  const card = document.createElement("div"); card.className = "codecard";
+  card.innerHTML = `<div class="head">🧮 <b>Python code</b> the AI wants to run</div><pre><code></code></pre>`;
+  card.querySelector("code").textContent = c.code;
+  if (c.waiting && turn.live) {
+    const ask = document.createElement("div"); ask.className = "ask";
+    const decide = run => { c.waiting = false; c.decided = run; fetch("/api/approve", {method: "POST", body: JSON.stringify({id: c.id, run})}); renderLast(); };
+    ask.append(Object.assign(button("▶ Run", () => decide(true)), {className: "run"}), button("Skip", () => decide(false)));
+    ask.insertAdjacentHTML("beforeend", '<span style="color:var(--muted)">Only run code you\'re happy with.</span>');
+    card.appendChild(ask);
+  } else if (c.ran === false) {
+    card.insertAdjacentHTML("beforeend", '<div class="skipped">Not run</div>');
+  } else if (c.ran) {
+    const out = document.createElement("div"); out.className = "out" + (c.ok === false ? " fail" : "");
+    if (c.output) { const pre = document.createElement("pre"); pre.textContent = c.output; out.appendChild(pre); }
+    for (const im of c.images || []) {
+      const img = document.createElement("img"); img.className = "chart"; img.src = "/api/file/" + im.id;
+      img.onclick = () => { $("lightbox").querySelector("img").src = img.src; $("lightbox").classList.add("open"); };
+      out.appendChild(img);
+    }
+    if (!c.output && !(c.images || []).length) out.textContent = "(no output)";
+    card.appendChild(out);
+  } else if (turn.live) {
+    card.insertAdjacentHTML("beforeend", `<div class="skipped">${c.decided ? "Running…" : "…"}</div>`);
+  }
+  return card;
+}
+
 function render() {
   log.innerHTML = "";
-  if (!turns.length) { log.innerHTML = EMPTY; return; }
+  if (!turns.length) {
+    const proj = projectList.find(p => p.id === currentProject);
+    if (!proj) { log.innerHTML = EMPTY; return; }
+    log.innerHTML = `<div id="projempty"><h2>📁 ${esc(proj.name)}</h2><div>New chat in this project</div>` +
+      (proj.instructions ? `<div class="inst">${esc(proj.instructions)}</div>` : "") +
+      (proj.files.length ? `<div>📄 ${proj.files.length} project file${proj.files.length === 1 ? "" : "s"}: ${proj.files.map(f => esc(f.name)).join(", ")}</div>` : "") + "</div>";
+    return;
+  }
   turns.forEach((t, i) => log.appendChild(t.role === "user" ? userView(t, i) : aiView(t, i === turns.length - 1)));
 }
 function renderLast() {
@@ -549,14 +705,15 @@ async function askAI(extra, shownFiles) {
     if (shownFiles && shownFiles.length) t.attachments = shownFiles;
     turns.push(t);
   }
-  const turn = {role: "assistant", content: "", thinking: "", tools: [], live: true, stage: think ? "Thinking…" : "…"};
+  const turn = {role: "assistant", content: "", thinking: "", tools: [], code: [], live: true, stage: think ? "Thinking…" : "…",
+                persona: (prefs.personas || []).find(p => p.id === personaId)?.name};
   turns.push(turn);
   render(); $("chat").scrollTop = $("chat").scrollHeight;
   let lastDraw = 0;
   const draw = force => { const now = Date.now(); if (force || now - lastDraw > 50) { lastDraw = now; renderLast(); } };
   try {
     const res = await fetch("/api/chat", { method: "POST", headers: {"Content-Type": "application/json"},
-                                           body: JSON.stringify({...extra, chat_id: currentId, mode, think}) });
+                                           body: JSON.stringify({...extra, chat_id: currentId, mode, think, persona: personaId, project_id: currentProject}) });
     if (!res.ok) throw new Error((await res.json()).error || res.status);
     for await (const ev of ndjson(res)) {
       if (ev.type === "chat") { const isNew = currentId !== ev.id; currentId = ev.id; if (isNew) loadSidebar(); continue; }
@@ -570,6 +727,12 @@ async function askAI(extra, shownFiles) {
         turn.stage = ev.name === "fetch_page" ? "Reading pages…" : "Searching…";
       }
       else if (ev.type === "error") turn.error = ev.text;
+      else if (ev.type === "approve") { turn.code.push({id: ev.id, code: ev.code, waiting: true}); turn.stage = "Waiting for you to run or skip the code…"; }
+      else if (ev.type === "code_result") {
+        const c = turn.code.find(c => c.id === ev.id);
+        if (c) { Object.assign(c, ev); c.waiting = false; }
+        turn.stage = "…";
+      }
       draw(ev.type !== "token" && ev.type !== "thinking");
     }
   } catch (e) {
@@ -752,11 +915,14 @@ async function openSettings() {
   $("temp").value = prefs.temperature; $("tempval").textContent = (+prefs.temperature).toFixed(1);
   $("prompt").value = prefs.system_prompt || prefs.default_system_prompt;
   $("usemem").checked = prefs.use_memory;
+  $("allowcode").checked = prefs.allow_code;
+  choose("themes", prefs.theme);
+  editPersonas = JSON.parse(JSON.stringify(prefs.personas || [])); drawPersonas();
   drawMemory(prefs.memory || []);
   $("settings").classList.add("open");
 }
 $("gear").onclick = openSettings;
-$("cancelset").onclick = () => $("settings").classList.remove("open");
+$("cancelset").onclick = () => { $("settings").classList.remove("open"); applyTheme(prefs.theme || "dark"); };
 $("settings").onclick = e => { if (e.target.id === "settings") $("settings").classList.remove("open"); };
 $("resetprompt").onclick = () => $("prompt").value = prefs.default_system_prompt;
 $("memadd").onclick = async () => {
@@ -774,15 +940,115 @@ $("saveset").onclick = async () => {
   const p = $("prompt").value.trim();
   prefs = {...prefs, ...await (await fetch("/api/settings", {method: "POST", body: JSON.stringify({
     answer_length: chosen("lengths"), default_mode: chosen("defmode"), temperature: +$("temp").value,
-    system_prompt: p === prefs.default_system_prompt ? "" : p, use_memory: $("usemem").checked })})).json()};
+    system_prompt: p === prefs.default_system_prompt ? "" : p, use_memory: $("usemem").checked,
+    allow_code: $("allowcode").checked, theme: chosen("themes"), personas: editPersonas.filter(x => x.name && x.prompt) })})).json()};
+  fillPersonas(); applyTheme(prefs.theme);
   $("settings").classList.remove("open");
 };
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && $("settings").classList.contains("open")) $("settings").classList.remove("open");
+  if (e.key === "Escape") { $("projmodal").style.display = "none"; $("lightbox").classList.remove("open"); }
   if ((e.metaKey || e.ctrlKey) && e.key === ",") { e.preventDefault(); openSettings(); }  // Cmd+, opens settings
 });
 
-render(); loadSidebar(); checkStatus(); loadPrefs();
+// ---------- personas menu ----------
+let personaId = localStorage.getItem("persona") || "";
+function fillPersonas() {
+  const sel = $("persona");
+  const list = prefs.personas || [];
+  if (personaId && !list.some(p => p.id === personaId)) personaId = "";
+  sel.innerHTML = `<option value="">🎭 Default</option>` + list.map(p => `<option value="${esc(p.id)}">🎭 ${esc(p.name)}</option>`).join("");
+  sel.value = personaId;
+}
+$("persona").onchange = () => { personaId = $("persona").value; localStorage.setItem("persona", personaId); input.focus(); };
+
+// ---------- theme ----------
+function applyTheme(t) {
+  const light = t === "light" || (t === "system" && matchMedia("(prefers-color-scheme: light)").matches);
+  document.body.classList.toggle("light", light);
+  localStorage.setItem("theme", t);
+}
+applyTheme(localStorage.getItem("theme") || "dark");
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => applyTheme(prefs.theme || "dark"));
+["themes"].forEach(g => document.querySelectorAll(`#${g} .pbtn`).forEach(b => b.addEventListener("click", () => { choose(g, b.dataset.v); applyTheme(b.dataset.v); })));
+
+// ---------- persona editor in Settings ----------
+let editPersonas = [];
+function drawPersonas(editingIndex) {
+  const box = $("personalist"); box.innerHTML = "";
+  editPersonas.forEach((p, i) => {
+    if (i === editingIndex) {
+      const ed = document.createElement("div"); ed.className = "personaedit";
+      ed.innerHTML = `<input type="text" placeholder="Name, e.g. Sarcastic chef"><textarea placeholder="How it should behave, e.g. You are a sarcastic chef who…"></textarea>
+        <div class="row" style="justify-content:flex-end"><button class="pbtn">Cancel</button><button class="pbtn primary">Done</button></div>`;
+      const [nameEl, promptEl] = [ed.querySelector("input"), ed.querySelector("textarea")];
+      nameEl.value = p.name; promptEl.value = p.prompt;
+      const [cancel, done] = ed.querySelectorAll("button");
+      cancel.onclick = () => { if (!p.name && !p.prompt) editPersonas.splice(i, 1); drawPersonas(); };
+      done.onclick = () => { p.name = nameEl.value.trim(); p.prompt = promptEl.value.trim();
+                             if (!p.name || !p.prompt) editPersonas.splice(i, 1); drawPersonas(); };
+      box.appendChild(ed); setTimeout(() => nameEl.focus(), 0);
+      return;
+    }
+    const r = document.createElement("div"); r.className = "personarow";
+    r.innerHTML = "<span></span>"; r.querySelector("span").textContent = "🎭 " + p.name; r.title = p.prompt;
+    r.append(Object.assign(button("Edit", () => drawPersonas(i)), {className: "pbtn"}),
+             Object.assign(button("✕", () => { editPersonas.splice(i, 1); drawPersonas(); }, "Delete persona"), {className: "pbtn danger"}));
+    box.appendChild(r);
+  });
+}
+$("addpersona").onclick = () => { editPersonas.push({id: "", name: "", prompt: ""}); drawPersonas(editPersonas.length - 1); };
+
+// ---------- projects ----------
+let editingProject = null;
+function drawProjFiles() {
+  const ul = $("projfiles"); ul.innerHTML = "";
+  if (!editingProject.files.length) ul.innerHTML = '<li style="color:var(--muted)"><span>No files yet.</span></li>';
+  editingProject.files.forEach((f, i) => {
+    const li = document.createElement("li"); li.innerHTML = "<span></span>";
+    li.querySelector("span").textContent = (f.kind === "image" ? "🖼️ " : "📄 ") + f.name + (f.error ? " (can't read: " + f.error + ")" : f.id ? "" : " (reading…)");
+    li.appendChild(button("✕", () => { editingProject.files.splice(i, 1); drawProjFiles(); }, "Remove"));
+    ul.appendChild(li);
+  });
+}
+function openProject(p) {
+  editingProject = p ? JSON.parse(JSON.stringify(p)) : {name: "", instructions: "", files: []};
+  $("projtitle").textContent = p ? "Edit project" : "New project";
+  $("projname").value = editingProject.name; $("projinst").value = editingProject.instructions;
+  $("projdelete").style.display = p ? "" : "none"; $("projdelete").textContent = "Delete project";
+  drawProjFiles(); $("projmodal").style.display = "flex"; $("projname").focus();
+}
+$("projaddfile").onclick = () => $("projfileinput").click();
+$("projfileinput").onchange = e => {
+  for (const file of e.target.files) {
+    const f = {name: file.name}; editingProject.files.push(f);
+    const r = new FileReader();
+    r.onload = async () => {
+      try { const j = await (await fetch("/api/upload", {method: "POST", body: JSON.stringify({name: file.name, data: r.result.split(",")[1] || ""})})).json();
+            if (j.error) f.error = j.error; else Object.assign(f, j); } catch { f.error = "upload failed"; }
+      drawProjFiles();
+    };
+    r.readAsDataURL(file);
+  }
+  e.target.value = ""; drawProjFiles();
+};
+$("projcancel").onclick = () => $("projmodal").style.display = "none";
+$("projsave").onclick = async () => {
+  if (editingProject.files.some(f => !f.id && !f.error)) return;  // still reading
+  const saved = await (await fetch("/api/project", {method: "POST", body: JSON.stringify({...editingProject,
+    name: $("projname").value, instructions: $("projinst").value, files: editingProject.files.filter(f => f.id)})})).json();
+  $("projmodal").style.display = "none";
+  if (!editingProject.id) { currentProject = saved.id; currentId = null; turns = []; }
+  await loadSidebar(); if (!currentId) render();
+};
+$("projdelete").onclick = async () => {
+  const b = $("projdelete");
+  if (b.textContent !== "Click again to delete") { b.textContent = "Click again to delete"; return; }
+  await fetch("/api/project/delete", {method: "POST", body: JSON.stringify({id: editingProject.id})});
+  $("projmodal").style.display = "none"; currentProject = null; currentId = null; turns = []; render(); loadSidebar();
+};
+
+render(); loadSidebar(); checkStatus(); loadPrefs().then(() => { fillPersonas(); applyTheme(prefs.theme || "dark"); });
 </script>
 </body>
 </html>

@@ -52,12 +52,19 @@ while you chat, and close it to stop the AI.
   it picks the parts most related to your question. Pictures use a separate picture model, which is downloaded
   automatically the first time (about 6 GB). Scanned PDFs and iPhone HEIC photos can't be read yet.
 - **💾 Memory:** say "remember that …" in any chat and it's remembered in every future chat.
+- **📁 Projects** (in the sidebar): group chats into folders. Each project has its own instructions and files that
+  every chat in it knows about, for example your car's manual in a "Car" project.
+- **🎭 Personas** (menu next to the message box): switch between saved personalities like "Blunt expert" or
+  "Patient teacher". Add and edit your own in Settings.
+- **🧮 Calculator and data:** for maths, spreadsheets (CSV, Excel .xlsx) and charts, the AI writes Python code and
+  shows it to you; nothing runs until you click **▶ Run**. Results and charts appear in the chat. You can turn
+  this off in Settings. The code runs on your Mac with your permissions, so only run code you're happy with.
 - **🔍 Search chats** with the box in the sidebar: it searches titles and every message.
 - **🔊 Read aloud** under any answer uses your Mac's built-in voice. To talk instead of typing, use the Mac's
   dictation (press the 🎤 / Fn key twice) in the message box.
 - **⤓ Export** saves the open chat as a web page in Downloads and opens it; use File > Print > Save as PDF
   there for a PDF.
-- **⚙️ Settings** (or Cmd+,): answer length, creativity, which mode new chats start in, the AI's personality
+- **⚙️ Settings** (or Cmd+,): theme (dark, light or match your Mac), personas, answer length, creativity, which mode new chats start in, the AI's personality
   and instructions, and the list of things it remembers (add, delete, or forget everything).
 - Prefer the terminal? Run `python assistant.py`.
 
