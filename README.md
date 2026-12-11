@@ -18,8 +18,23 @@ Chats, attached files, memory and settings are saved in `~/Library/Application S
 Problems? The log is at `~/Library/Application Support/Local AI/log.txt`.
 To rebuild the app from this code: `bash mac/build_app.sh`, then copy `dist/Local-AI-Mac.zip` to the top folder.
 
+## Windows app
+1. Click **Local-AI-Windows-Setup.exe** in the file list above, then the **download** button (↓).
+   (It's also on the [Windows release page](https://github.com/limmylem/UNCENSORAI/releases/tag/windows).)
+2. Double-click it. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**
+   (the app isn't signed by Microsoft). No administrator password is needed.
+3. Local AI opens by itself. The first time, it sets itself up (a few minutes): a private copy of Python, the
+   app's parts, and **Ollama** (the free app that runs the AI; it asks first). Then it downloads the AI
+   model inside the window (once).
+
+It's in the Start menu and on the desktop. **Ctrl+Alt+Space** brings it to the front from any app, and
+**Ctrl+Alt+S** asks about your screen. Updates are automatic, as on the Mac.
+Everything works as on the Mac except Reminders, Calendar, Mail, making pictures and the writing helper
+(those use Mac-only apps). Data is kept in `%LOCALAPPDATA%\Local AI`; the log is `log.txt` there.
+The installer is built and tested automatically on a Windows computer by GitHub (`win/build_win.ps1`).
+
 ## Start it (any computer, without the app)
-**Windows:** double-click **`Start Local AI (Windows).bat`**.
+**Windows (without the installer):** double-click **`Start Local AI (Windows).bat`**.
 The first time, it may install Python and Ollama for you. When it says so, close the window and
 double-click the file again. Then it downloads the model (once) and opens the chat window
 in your browser.
@@ -196,4 +211,6 @@ It loads automatically the next time you start the AI.
 Increase the number in `VERSION` with every change pushed to `main`. Mac apps see the new number on
 their next launch and download the update. Changes to `mac/launcher.sh` or `mac/Info.plist` are the
 exception: they need a new app download, so rebuild with `bash mac/build_app.sh` and copy
-`dist/Local-AI-Mac.zip` to the top folder.
+`dist/Local-AI-Mac.zip` to the top folder. Windows installs update the same way; changes to `win/` need a new
+installer: GitHub builds it automatically (the "Windows app" action) and puts it on the `windows` release. Copy
+it to the top folder as `Local-AI-Windows-Setup.exe`.
