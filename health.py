@@ -183,7 +183,7 @@ def check_pictures(ctx):
         return _r("Making pictures", "skip", "Needs a Mac with Apple silicon.")
     if pictures.installed():
         return _r("Making pictures", "ok", "Picture tools are installed.")
-    return _r("Making pictures", "ok", "Ready (the picture tools install the first time you ask for a picture, about 1.5 GB).")
+    return _r("Making pictures", "ok", "Ready (the picture tools install the first time you ask for a picture or a photo change).")
 
 
 def check_transcribe(ctx):

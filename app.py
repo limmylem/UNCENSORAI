@@ -686,7 +686,8 @@ class Handler(BaseHTTPRequestHandler):
                         reply["found"] = ev["files"]
                     elif kind == "picture":
                         reply["pictures"].append({k: ev[k] for k in ("id", "prompt", "path", "shape")})
-                        reply["picture_prompt"] = ev["prompt"]
+                        if not ev.get("edit"):  # (an edit's instruction isn't a description of the picture)
+                            reply["picture_prompt"] = ev["prompt"]
                     elif kind == "stats":
                         reply["stats"] = {k: ev[k] for k in ("tokens", "seconds", "total")}
                     elif kind == "step":

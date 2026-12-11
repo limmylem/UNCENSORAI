@@ -107,9 +107,11 @@ while you chat, and close it to stop the AI.
   version. The first picture sets things up: the picture tools (about 1.5 GB) and the picture model (about 6 GB)
   are downloaded once, which takes a while. After that a picture takes about 30–60 seconds on an M3. Needs an
   Apple silicon Mac (M1 or newer).
-- **🖼️ Restyle your photos:** attach a photo and say "make it look like an oil painting", "turn this into a
-  cartoon" or "change the sky to a sunset". It redraws your photo in the new style (it's not precise editing like
-  removing one object).
+- **🖼️ Change your photos:** attach a photo and say what to change: "put him in a suit and tie", "make the sky a
+  sunset", "remove the person on the left", "give her a red hat", "make it look like an oil painting". It keeps the
+  face, pose and background and changes only what you asked (FLUX.2 Klein, a photo-editing model: about 4.3 GB,
+  downloaded the first time). Then keep going: "now make the tie red" changes the new version. Asking a question
+  about a photo ("what breed is this dog?") just answers it. Mac with Apple silicon only.
 - **🖥️ Look at my screen:** press **Option+Shift+S** in any app (or the 🖥️ button by the message box) and a
   screenshot is attached to a new message: ask "what does this error mean?" or "summarise this page". The first
   time, allow Local AI in System Settings > Privacy & Security > Screen Recording.

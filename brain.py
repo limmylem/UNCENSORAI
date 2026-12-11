@@ -70,6 +70,13 @@ EDIT_REQUEST = re.compile(
     r"restyle|redraw|repaint|reimagine|stylis|styliz|edit|put (?:me|him|her|them|it))\b.*\b(?:into|like|look|style|"
     r"painting|cartoon|anime|sketch|watercolou?r|pixar|lego|comic|drawing|portrait|colou?r|background|sky|night|"
     r"winter|summer|snow|sunset|older|younger|vintage|black and white|3d|render|realistic|photo)", re.I)
+EDIT_SCHEMA = {"type": "object", "properties": {"edit": {"type": "boolean"}, "instruction": {"type": "string"}},
+               "required": ["edit", "instruction"]}
+# words that may mean "change this photo" (the AI then decides whether it really does)
+CHANGE_REQUEST = re.compile(
+    r"\b(?:put|dress|add|remove|delete|erase|take (?:off|out|away)|replace|change|swap|turn|make|give|edit|"
+    r"get rid of|move|wear|wearing|without|instead|colou?r|background|style|look like|now|fix|clean up|"
+    r"restyle|redraw|repaint|transform|convert|older|younger|smil|hair|beard|glasses|hat|suit|outfit|clothes)", re.I)
 QUERY_SCHEMA = {
     "type": "object",
     "properties": {"queries": {"type": "array", "items": {"type": "string"}}},
@@ -320,6 +327,50 @@ class Brain:
         return [f for f in facts if isinstance(f, str) and 6 < len(f) < 200][:3]
 
     # ---------- pictures ----------
+    def edit_source(self, history, attachments, project=None):
+        """The photo a change request is about, as base64: a picture attached to this message, or else the most
+        recent picture in the last few messages (one the user attached, or one the AI made or changed).
+        Returns (data, attached_now)."""
+        earlier = {f["id"] for t in history for f in t.get("attachments", [])}
+        earlier |= {f["id"] for f in (project or {}).get("files", [])}
+        now = [f for f in attachments or [] if f.get("kind") == "image" and f["id"] not in earlier]
+        for f in reversed(now):
+            item = files.load(f["id"])
+            if item and item.get("data"):
+                return item["data"], True
+        for t in list(reversed(history))[:4]:
+            if t["role"] == "assistant":
+                ids = [p["id"] for p in t.get("pictures") or []]
+            else:
+                ids = [f["id"] for f in t.get("attachments", []) if f.get("kind") == "image"]
+            for fid in reversed(ids):
+                item = files.load(fid)
+                if item and item.get("data"):
+                    return item["data"], False
+        return None, False
+
+    def edit_instruction(self, text, history, image):
+        """Is the user asking to change the photo? If so, a clear editing instruction for the photo-editing model;
+        if they're only asking about it, None."""
+        r = self.client.chat(
+            model=self.model, format=EDIT_SCHEMA, think=False, keep_alive=keep_alive(),
+            options={"num_ctx": 4096, "temperature": 0.3},
+            messages=[{"role": "system", "content": (
+                "The user has a photo (attached) and has written a message. Decide whether they want the photo "
+                "itself changed (edit: true), e.g. 'put him in a suit and tie', 'make the sky pink', 'remove the "
+                "person on the left', 'make it look like a painting', 'now make the tie red'; or whether they are "
+                "asking about it or want something else (edit: false), e.g. 'what breed is this dog?', 'make a "
+                "caption for this', 'make this email shorter'.\n"
+                "If edit is true, write instruction: one clear English instruction for a photo-editing AI (10-60 "
+                "words) saying exactly what to change, with specific details (colours, clothes, style). Refer to "
+                "people as 'the man', 'the woman', 'the person on the left' and so on. Unless the user wants them "
+                "changed, end with: 'Keep the person's face, identity, expression, pose, lighting and the "
+                "background unchanged.' Keep every detail the user gave and don't soften or censor anything.")},
+                *[{"role": t["role"], "content": t["content"][:600]} for t in history[-4:] if t.get("content")],
+                {"role": "user", "content": text, **({"images": [image]} if self.vision else {})}])
+        data = json.loads(r.message.content)
+        return (data.get("instruction") or text).strip() if data.get("edit") else None
+
     def picture_prompt(self, text, history, image=None):
         """Turn a request like 'draw a fox in the snow' into a detailed prompt for the image model."""
         before = next((t.get("picture_prompt") for t in reversed(history) if t.get("picture_prompt")), None)
@@ -364,7 +415,17 @@ class Brain:
 
         def work():
             try:
-                result["seed"] = pictures.make(prompt, shape, out, lambda t: q.put(t), image=source)
+                if source:
+                    try:
+                        result["seed"] = pictures.edit(prompt, source, out, lambda t: q.put(t))
+                    except pictures.PictureError as e:
+                        if "Stopped" in str(e):
+                            raise
+                        print("photo edit failed, using the picture model instead:", e)
+                        q.put("Trying another way…")
+                        result["seed"] = pictures.make(prompt, shape, out, lambda t: q.put(t), image=source)
+                else:
+                    result["seed"] = pictures.make(prompt, shape, out, lambda t: q.put(t))
             except Exception as e:
                 result["error"] = str(e)
             q.put(None)
@@ -381,7 +442,7 @@ class Brain:
         name = (re.sub(r"[^\w\- ]+", "", prompt)[:50].strip() or "Picture") + ".png"
         item = files.save(name, data, read_text=False)
         saved = docs.save_bytes(f"Pictures/{name}", data)
-        pic = {"id": item["id"], "prompt": prompt, "path": str(saved), "shape": shape}
+        pic = {"id": item["id"], "prompt": prompt, "path": str(saved), "shape": shape, "edit": bool(image)}
         yield {"type": "picture", **pic}
         return pic
 
@@ -613,18 +674,34 @@ class Brain:
         if fact and memory.add(fact):
             yield {"type": "tool", "name": "remember", "args": {"fact": fact}}
             tool_list = [t for t in tool_list if t["function"]["name"] != "remember"]
-        editing = bool(images) and mode not in ("files", "code") and bool(EDIT_REQUEST.search(text))
-        if editing or (mode not in ("files", "code") and PICTURE_REQUEST.search(text)):
-            photo = images[-1] if editing else None
+        pictures_ok = mode not in ("files", "code", "check")
+        source, fresh = self.edit_source(history, attachments, project) if pictures_ok else (None, False)
+        new_picture = pictures_ok and PICTURE_REQUEST.search(text) and not fresh
+        if source and not new_picture and CHANGE_REQUEST.search(text):
+            # a photo to change ("put him in a suit and tie"), or a change to the last picture ("make the tie red")
+            yield {"type": "stage", "text": "Looking at your photo…"}
             try:
-                yield {"type": "stage", "text": "Looking at your photo…" if photo else "Planning the picture…"}
-                prompt, shape = self.picture_prompt(text, history, photo)
+                instruction = self.edit_instruction(text, history, source)
+            except Exception as e:
+                print("edit instruction:", e)
+                instruction = text if EDIT_REQUEST.search(text) else None
+            if instruction:
+                pic = yield from self.make_picture(instruction, "square", source)
+                if pic:
+                    yield {"type": "token", "text": "🎨 Here's your changed photo. Ask for more changes (e.g. \"now make "
+                                                    "the tie red\"), or click ↻ Regenerate for another version."}
+                yield {"type": "done"}
+                return
+        if new_picture:
+            try:
+                yield {"type": "stage", "text": "Planning the picture…"}
+                prompt, shape = self.picture_prompt(text, history)
             except Exception:
                 prompt, shape = text, "square"
-            pic = yield from self.make_picture(prompt, shape, photo)
+            pic = yield from self.make_picture(prompt, shape)
             if pic:
-                yield {"type": "token", "text": ("🎨 Here's your restyled photo." if photo else "🎨 Here's your picture.")
-                       + " Ask me for changes, or click ↻ Regenerate for another version."}
+                yield {"type": "token", "text": "🎨 Here's your picture. Ask me for changes, or click ↻ Regenerate "
+                                                "for another version."}
             yield {"type": "done"}
             return
         try:
