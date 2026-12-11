@@ -1,0 +1,35 @@
+# Builds the Windows installer (Local-AI-Windows-Setup.exe) on a Windows computer, installs it there and checks
+# that the app starts. The installer and the test report are published on the "windows" release.
+name: Windows app
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the installer
+        shell: powershell
+        run: .\win\build_win.ps1
+      - name: Install it and check it starts
+        shell: powershell
+        run: .\win\smoke_test.ps1
+      - name: Publish
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows
+          name: Local AI for Windows
+          prerelease: false
+          make_latest: true
+          body: |
+            Download **Local-AI-Windows-Setup.exe**, double-click it, and follow the steps.
+            Built from ${{ github.sha }} (${{ github.ref_name }}). test-report.txt shows the automatic test on Windows.
+          files: |
+            dist/Local-AI-Windows-Setup.exe
+            test-report.txt

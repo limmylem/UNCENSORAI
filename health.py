@@ -44,7 +44,7 @@ def check_ollama(ctx):
         v = requests.get(CONFIG["ollama_host"].rstrip("/") + "/api/version", timeout=4).json()["version"]
     except Exception:
         return _r("Ollama (runs the AI)", "fail", "Not running.",
-                  "Open the Ollama app (in Applications). If you don't have it, download it from ollama.com.")
+                  "Open the Ollama app (Applications on a Mac, the Start menu on Windows). If you don't have it, download it from ollama.com.")
     if ctx["ollama_old"]():
         return _r("Ollama (runs the AI)", "warn", f"Version {v}: works, but an older, slower version.",
                   "Download the latest Ollama from ollama.com and install it: answers get up to twice as fast.")
@@ -153,21 +153,22 @@ def check_files(ctx):
 
 def check_voice_out(ctx):
     import speech
-    if not MAC:
-        return _r("Reading aloud", "skip", "Only on a Mac.")
+    if not MAC and sys.platform != "win32":
+        return _r("Reading aloud", "skip", "Only on a Mac or Windows.")
     if settings.get().get("voice", "mac") == "mac":
-        return _r("Reading aloud", "ok", "Using the Mac's built-in voice.")
+        return _r("Reading aloud", "ok", "Using the computer's built-in voice.")
     if speech.ready():
         return _r("Reading aloud", "ok", "Natural voice is installed.")
     return _r("Reading aloud", "warn", "Natural voice not downloaded yet (the Mac's voice is used instead).",
               "Settings › Voice › Download natural voices.")
+    # (on Windows the built-in voice is used meanwhile)
 
 
 def check_voice_in(ctx):
     import voice
     a = voice.availability()
     if a == "unsupported":
-        return _r("Speaking to it (🎤)", "skip", "Only on a Mac.")
+        return _r("Speaking to it (🎤)", "skip", "Only on a Mac or Windows.")
     if a == "needs_new_app":
         return _r("Speaking to it (🎤)", "fail", "This copy of the app can't use the microphone.",
                   "Download the latest Local AI app once (see the README) and replace the old one.")
@@ -193,8 +194,10 @@ def check_transcribe(ctx):
 
 
 def check_screen(ctx):
+    if sys.platform == "win32":
+        return _r("Looking at the screen", "ok", "Ready (🖥️ button or Ctrl+Alt+S).")
     if not MAC:
-        return _r("Looking at the screen", "skip", "Only on a Mac.")
+        return _r("Looking at the screen", "skip", "Only on a Mac or Windows.")
     try:
         import Quartz
         ok = bool(Quartz.CGPreflightScreenCaptureAccess())
@@ -217,8 +220,17 @@ def check_accessibility(ctx):
 
 
 def check_shortcuts(ctx):
+    if sys.platform == "win32" and "desktop" in sys.modules:
+        import desktop
+        n = desktop.win_status["hotkeys"]
+        st = settings.get()
+        wanted = sum(bool(st.get(k, True)) for k in ("quick_key", "screen_key"))
+        if n < wanted:
+            return _r("Keyboard shortcuts", "warn", f"{n} of {wanted} shortcuts are working.",
+                      "Another app may be using Ctrl+Alt+Space or Ctrl+Alt+S. Close it, then reopen Local AI.")
+        return _r("Keyboard shortcuts", "ok", f"{n} shortcut{'s' if n != 1 else ''} active (Ctrl+Alt+Space, Ctrl+Alt+S).")
     if not MAC or "desktop" not in sys.modules:
-        return _r("Keyboard shortcuts", "skip", "Only in the Mac app.")
+        return _r("Keyboard shortcuts", "skip", "Only in the app.")
     import hotkey
     n = len(hotkey._callbacks)
     st = settings.get()
@@ -345,7 +357,8 @@ def report(ctx, what_happened=""):
     lines = ["LOCAL AI PROBLEM REPORT", "=" * 40,
              f"Made: {datetime.datetime.now():%Y-%m-%d %H:%M}",
              f"App version: {ctx['version']}",
-             f"Mac: macOS {platform.mac_ver()[0] or platform.platform()}, {platform.machine()}, {memory_gb():.0f} GB memory",
+             f"Computer: {('macOS ' + platform.mac_ver()[0]) if MAC else platform.platform()}, {platform.machine()}, "
+             f"{memory_gb():.0f} GB memory",
              f"Python: {sys.version.split()[0]}",
              f"Model: {ctx['brain'].model}"]
     if what_happened.strip():

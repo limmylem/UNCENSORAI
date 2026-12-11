@@ -23,6 +23,8 @@ class VoiceError(Exception):
 
 def availability():
     """'ok', 'needs_new_app' (the installed Mac app predates microphone support) or 'unsupported'."""
+    if sys.platform == "win32":
+        return "ok"
     if sys.platform != "darwin":
         return "unsupported"
     bundle = os.environ.get("LOCALAI_BUNDLE")

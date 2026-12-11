@@ -1,4 +1,5 @@
-"""Opens Local AI in its own app window (used by the Mac app). Falls back to the browser.
+"""Opens Local AI in its own app window (used by the Mac and Windows apps). Falls back to the browser.
+On Windows: Ctrl+Alt+Space shows or hides Local AI from any app, and Ctrl+Alt+S asks about the screen.
 On the Mac: Option+Space brings the window to the front from any app (and hides it again), Option+Shift+Space
 opens the writing helper on the text selected in any app, and a Local AI icon in the menu bar offers Show,
 New chat, Fix my writing, Daily briefing and Quit."""
@@ -11,6 +12,7 @@ import settings
 
 _keep = []  # menu-bar objects must stay alive, or the icon disappears
 _writer = {}  # the writing helper window, once opened
+win_status = {"hotkeys": 0}  # Windows: how many shortcuts are working (for the health check)
 
 
 def free_port():
@@ -106,6 +108,89 @@ def setup_mac(window):
     AppHelper.callAfter(register)
 
 
+def setup_windows(window):
+    """Runs once the window is up (Windows): the Ctrl+Alt+Space and Ctrl+Alt+S shortcuts."""
+    import ctypes
+    import ctypes.wintypes as wt
+    user32 = ctypes.windll.user32
+
+    def hwnd():
+        return user32.FindWindowW(None, "Local AI")
+
+    def show(js="window.focusInput && focusInput()"):
+        try:
+            window.restore()
+            window.show()
+            h = hwnd()
+            if h:
+                user32.ShowWindow(h, 9)  # SW_RESTORE
+                user32.SetForegroundWindow(h)
+            window.evaluate_js(js)
+        except Exception as e:
+            print("window:", e)
+
+    def toggle():
+        h = hwnd()
+        if h and user32.GetForegroundWindow() == h:
+            window.minimize()
+        else:
+            show()
+
+    def look_at_screen():
+        import json
+        import screen
+        try:
+            item = screen.capture(window.minimize, None)
+            js = f"window.addScreenshot && addScreenshot({json.dumps(item)})"
+        except Exception as e:
+            js = f"window.alertBanner && alertBanner({json.dumps(str(e))})"
+        show(js)
+
+    app.window_hooks.update(hide=window.minimize, show=lambda: show(""))
+    st = settings.get()
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE, VK_S, WM_HOTKEY = 1, 2, 0x4000, 0x20, 0x53, 0x0312
+    keys = {}
+    if st.get("quick_key", True):
+        keys[1] = (VK_SPACE, toggle, "Ctrl+Alt+Space")
+    if st.get("screen_key", True):
+        keys[2] = (VK_S, look_at_screen, "Ctrl+Alt+S")
+
+    def loop():  # shortcuts must be registered on the thread that waits for them
+        for hk_id, (vk, _, label) in keys.items():
+            ok = user32.RegisterHotKey(None, hk_id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, vk)
+            win_status["hotkeys"] += bool(ok)
+            print(f"{label} shortcut:", "on" if ok else "couldn't register (another app may use it)")
+        msg = wt.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            if msg.message == WM_HOTKEY and msg.wParam in keys:
+                threading.Thread(target=keys[msg.wParam][1], daemon=True).start()
+    if keys:
+        threading.Thread(target=loop, daemon=True).start()
+
+
+def already_running():
+    """Windows: if Local AI is already open, bring it to the front and return True."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    kernel32, user32 = ctypes.windll.kernel32, ctypes.windll.user32
+    _keep.append(kernel32.CreateMutexW(None, False, "LocalAI-SingleInstance"))
+    if kernel32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
+        return False
+    h = user32.FindWindowW(None, "Local AI")
+    if h:
+        user32.ShowWindow(h, 9)
+        user32.SetForegroundWindow(h)
+    return True
+
+
+def on_start(window):
+    if sys.platform == "win32":
+        setup_windows(window)
+    else:
+        setup_mac(window)
+
+
 def open_writer(main_window):
     """Show the small writing helper window (made the first time)."""
     import webview
@@ -187,12 +272,20 @@ def menu_bar(window, show, fix_writing, look_at_screen):
 
 
 def main():
+    if already_running():
+        return
     port = free_port()
     server = app.make_server(port)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     app.start_background()
     url = f"http://127.0.0.1:{port}"
+    try:
+        from storage import DATA
+        DATA.mkdir(parents=True, exist_ok=True)
+        (DATA / "port.txt").write_text(str(port))
+    except OSError:
+        pass
     try:
         import webview
     except ImportError:
@@ -211,7 +304,13 @@ def main():
         r = window.create_file_dialog(webview.OPEN_DIALOG, file_types=("Local AI backup (*.zip)",))
         return (r[0] if isinstance(r, (list, tuple)) else r) if r else None
     app.pick_file_hook = pick_zip
-    webview.start(setup_mac, window)
+    try:
+        webview.start(on_start, window)
+    except Exception as e:  # e.g. Windows without the Edge WebView2 runtime: use the web browser instead
+        print("app window unavailable, using the browser:", e)
+        import webbrowser
+        webbrowser.open(url)
+        thread.join()
 
 
 if __name__ == "__main__":

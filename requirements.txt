@@ -2,7 +2,7 @@ ollama>=0.5
 ddgs
 requests
 beautifulsoup4
-pywebview; sys_platform == "darwin"
+pywebview; sys_platform == "darwin" or sys_platform == "win32"
 pypdf
 python-docx
 pandas

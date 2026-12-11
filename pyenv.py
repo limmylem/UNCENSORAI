@@ -19,6 +19,8 @@ def _run(cmd, env=None):
 
 
 def python(name):
+    if os.name == "nt":
+        return DATA / name / "Scripts" / "python.exe"
     return DATA / name / "bin" / "python"
 
 

@@ -253,6 +253,7 @@
   #phonebox svg { border-radius: 8px; flex: none; }
   #phonebox code { font-size: 13px; user-select: all; }
   body.remote .maconly { display: none !important; }
+  body.win .mackey, body:not(.win) .winkey { display: none !important; }
   body:not(.remote) .phoneonly { display: none !important; }
   #speakreplies { background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
   #speakreplies.on { background: var(--purple); color: #1d1030; border-color: var(--purple); font-weight: 600; }
@@ -454,7 +455,7 @@
 
   <div class="maconly">
   <h3>🩺 Health check</h3>
-  <p class="help">Tests every feature on this Mac and says how to fix anything that isn't working (about a minute).
+  <p class="help">Tests every feature on this computer and says how to fix anything that isn't working (about a minute).
     Mail, Reminders and Calendar may open briefly, and macOS may ask for permission: click OK.</p>
   <div class="row"><button class="pbtn primary" id="healthrun">Check everything</button>
     <button class="pbtn" id="reportbtn">🐞 Something went wrong</button></div>
@@ -529,9 +530,9 @@
   </div>
 
   <h3 class="maconly">Quick access</h3>
-  <label class="switch maconly"><input type="checkbox" id="quickkey"> Option+Space brings Local AI to the front from any app (press again to hide)</label>
-  <label class="switch maconly" style="margin-top:8px"><input type="checkbox" id="writerkey"> Option+Shift+Space: fix, rewrite or translate the text selected in any app</label>
-  <label class="switch maconly" style="margin-top:8px"><input type="checkbox" id="menubar"> Show a ✨ Local AI icon in the menu bar (Show, New chat, Briefing, Quit)</label>
+  <label class="switch maconly"><input type="checkbox" id="quickkey"> <span class="mackey">Option+Space</span><span class="winkey">Ctrl+Alt+Space</span> brings Local AI to the front from any app (press again to hide)<span class="winkey">, and Ctrl+Alt+S asks about your screen</span></label>
+  <label class="switch maconly mackey" style="margin-top:8px"><input type="checkbox" id="writerkey"> Option+Shift+Space: fix, rewrite or translate the text selected in any app</label>
+  <label class="switch maconly mackey" style="margin-top:8px"><input type="checkbox" id="menubar"> Show a ✨ Local AI icon in the menu bar (Show, New chat, Briefing, Quit)</label>
   <p class="help maconly" style="margin-top:6px">Works while Local AI is open. Changes take effect the next time you open the app.</p>
 
   <h3>Default personality</h3>
@@ -577,7 +578,7 @@ const log = $("log"), input = $("input"), send = $("send"), banner = $("banner")
 let busy = false, downloading = false;
 let currentId = null, turns = [];
 let currentProject = null, projectList = [];
-const EMPTY = `<div id="empty"><h2>What do you want to know?</h2><div>Runs privately on your Mac.</div>
+const EMPTY = `<div id="empty"><h2>What do you want to know?</h2><div>Runs privately on your computer.</div>
   <ul><li><b>🌐 Web</b>: searches the internet for every message</li>
   <li><b>📚 Research</b>: several searches, reads many pages, writes a detailed report</li>
   <li><b>📂 My files</b>: answers from your own documents</li>
@@ -1180,6 +1181,7 @@ async function checkStatus() {
     if (s.version) $("version").textContent = "v" + s.version;
     voiceState = s.voice || "unsupported";
     document.body.classList.toggle("remote", !!s.remote); naturalVoice = !!s.natural_voice;
+    document.body.classList.toggle("win", s.platform === "win32" && !s.remote);
     if (s.remote) input.placeholder = "Message Local AI… (tap 🎤 on your keyboard to talk)";
     document.body.classList.toggle("voice", voiceState !== "unsupported");
     loadModels();
@@ -1382,7 +1384,7 @@ async function drawVoices() {
   const sel = $("voicesel"), cur = prefs.voice || "bf_emma";
   const names = Object.entries(v.voices || {});
   sel.innerHTML = names.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join("") +
-    `<option value="mac">Mac's built-in voice</option>`;
+    `<option value="mac">${document.body.classList.contains("win") ? "Windows'" : "Mac's"} built-in voice</option>`;
   sel.value = names.some(([id]) => id === cur) || cur === "mac" ? cur : "mac";
   const installing = v.state === "installing"; voiceReady = !!v.ready;
   $("voicesetup").style.display = v.ready || remote() ? "none" : "";
@@ -1394,7 +1396,7 @@ async function drawVoices() {
 $("voicesetup").onclick = async () => { await fetch("/api/voice/setup", {method: "POST"}); setTimeout(drawVoices, 300); };
 $("voicetry").onclick = async () => {
   const voice = $("voicesel").value;
-  if (voice === "mac") return readAloud("Hello! This is the Mac's built-in voice.", $("voicetry"));
+  if (voice === "mac") return readAloud("Hello! This is the computer's built-in voice.", $("voicetry"));
   const a = new Audio("/api/tts?voice=" + voice + "&text=" + encodeURIComponent("Hello! This is how I sound. Nice to meet you."));
   a.onerror = () => alertBanner("Download the natural voices first."); a.play();
 };

@@ -142,7 +142,7 @@ def speak(text, voice="bf_emma", speed=1.0):
         try:
             while (path := q.get()) is not None:
                 if _play["gen"] == gen:
-                    _play["proc"] = subprocess.Popen(["afplay", str(path)])
+                    _play["proc"] = subprocess.Popen(player(path), **NO_WINDOW)
                     _play["proc"].wait()
                 Path(path).unlink(missing_ok=True)
         finally:
@@ -150,6 +150,16 @@ def speak(text, voice="bf_emma", speed=1.0):
                 _play["busy"] = False
     threading.Thread(target=make, daemon=True).start()
     threading.Thread(target=play, daemon=True).start()
+
+
+NO_WINDOW = {"creationflags": 0x08000000} if sys.platform == "win32" else {}  # no black console window on Windows
+
+
+def player(path):
+    """The command that plays a .wav file through the speakers."""
+    if sys.platform == "win32":
+        return ["powershell", "-NoProfile", "-Command", f"(New-Object Media.SoundPlayer '{path}').PlaySync()"]
+    return ["afplay", str(path)]
 
 
 def speaking():

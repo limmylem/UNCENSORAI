@@ -17,8 +17,10 @@ class ScreenError(Exception):
 
 def capture(hide=None, show=None):
     """Screenshot -> attached file item. hide/show: functions that move the Local AI window out of the way."""
+    if sys.platform == "win32":
+        return _capture_windows(hide, show)
     if sys.platform != "darwin":
-        raise ScreenError("Looking at the screen only works on a Mac.")
+        raise ScreenError("Looking at the screen only works on a Mac or Windows.")
     with tempfile.TemporaryDirectory() as d:
         path = Path(d) / "screen.jpg"
         try:
@@ -36,3 +38,23 @@ def capture(hide=None, show=None):
         data = path.read_bytes()
     name = "Screen " + datetime.datetime.now().strftime("%H.%M") + ".jpg"
     return files.save(name, data)
+
+
+def _capture_windows(hide=None, show=None):
+    import io
+    from PIL import ImageGrab
+    try:
+        if hide:
+            hide()
+            time.sleep(0.45)
+        img = ImageGrab.grab(all_screens=False)
+    except Exception as e:
+        raise ScreenError(f"Couldn't take a screenshot ({e}).")
+    finally:
+        if show:
+            show()
+    img.thumbnail((1800, 1800))
+    buf = io.BytesIO()
+    img.convert("RGB").save(buf, "JPEG", quality=85)
+    name = "Screen " + datetime.datetime.now().strftime("%H.%M") + ".jpg"
+    return files.save(name, buf.getvalue())

@@ -50,6 +50,27 @@ MAC_ONLY = ("/api/screenshot", "/api/writer", "/api/phone", "/api/voice/", "/api
             "/api/health", "/api/report")
 
 
+def open_file(path):
+    """Open a file in its usual app."""
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+    elif sys.platform == "win32":
+        import os
+        os.startfile(str(path))
+    else:
+        webbrowser.open(Path(path).as_uri())
+
+
+def reveal(path):
+    """Show a file in Finder (Mac) or File Explorer (Windows)."""
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(path)])
+    elif sys.platform == "win32":
+        subprocess.Popen(["explorer", "/select,", str(Path(path))])
+    else:
+        webbrowser.open(Path(path).parent.as_uri())
+
+
 def index_all():
     """Bring every 'My files' folder up to date (only changed files are read again)."""
     for f in library.folders():
@@ -153,6 +174,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(PAGE)
         elif self.path == "/api/status":
             self.send_json({**brain.status(), "version": VERSION, "remote": self.remote, "ollama_old": ollama_old(),
+                            "platform": sys.platform,
                             "natural_voice": speech.ready() and settings.get().get("voice", "mac") != "mac",
                             "voice": "unsupported" if self.remote else voice.availability()})
         elif self.path == "/api/models":
@@ -298,8 +320,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/report":
             try:
                 path, _ = health.report(health_context(), str(data.get("what", "")))
-                if sys.platform == "darwin":
-                    subprocess.Popen(["open", "-R", str(path)])
+                reveal(path)
                 self.send_json({"ok": True, "path": str(path), "name": path.name})
             except Exception as e:
                 self.send_json({"error": f"Couldn't make the report ({e})."}, 500)
@@ -464,10 +485,7 @@ class Handler(BaseHTTPRequestHandler):
             if not allowed_file(path):
                 self.send_json({"error": "That file isn't there any more."}, 404)
             else:
-                if sys.platform == "darwin":
-                    subprocess.Popen(["open", "-R", path] if data.get("reveal") else ["open", path])
-                else:
-                    webbrowser.open(Path(path).as_uri())
+                reveal(path) if data.get("reveal") else open_file(path)
                 self.send_json({"ok": True})
         elif self.path == "/api/save_answer":
             try:
@@ -718,16 +736,23 @@ def speak(text):
     if speaker and speaker.poll() is None:
         speaker.terminate()
     speech.stop()
-    if sys.platform != "darwin":
+    if sys.platform not in ("darwin", "win32"):
         return False
     st = settings.get()
     if text.strip() and st.get("voice", "mac") != "mac" and speech.ready():
         speech.speak(text, st["voice"], st.get("voice_speed", 1.0))
         return True
     if text.strip():
-        speaker = subprocess.Popen(["say", "-r", "185"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL)
-        speaker.stdin.write(text.encode())
+        if sys.platform == "win32":  # Windows' built-in voice
+            cmd = ["powershell", "-NoProfile", "-Command", "Add-Type -AssemblyName System.Speech; "
+                   "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Rate = 1; "
+                   "[Console]::InputEncoding = [Text.Encoding]::UTF8; $s.Speak([Console]::In.ReadToEnd())"]
+            extra = {"creationflags": 0x08000000}
+        else:
+            cmd, extra = ["say", "-r", "185"], {}
+        speaker = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   **extra)
+        speaker.stdin.write(text.encode("utf-8"))
         speaker.stdin.close()
     return True
 

@@ -8,6 +8,7 @@ import os
 import pkgutil
 import queue
 import re
+import sys
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -50,6 +51,7 @@ CODE_HINT = ("For calculations, statistics, dates or anything with numbers, and 
              "or making charts, use the run_python tool rather than working it out in your head.")
 
 AGENT_ROUNDS = 20
+MAC_TOOLS = {"add_reminder", "add_event", "my_calendar", "find_emails", "draft_email"}  # use the Mac's own apps
 FACTS_SCHEMA = {"type": "object", "properties": {"facts": {"type": "array", "items": {"type": "string"}}},
                 "required": ["facts"]}
 PERSONAL = re.compile(r"\b(i|i'm|im|i've|i'd|i'll|my|mine|we|we're|our|me)\b", re.I)
@@ -77,6 +79,21 @@ QUERY_SCHEMA = {
 
 def memory_gb():
     """This computer's memory (RAM) in GB, or 0 if it can't be read."""
+    if os.name == "nt":
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+        try:
+            m = MemoryStatus(dwLength=ctypes.sizeof(MemoryStatus))
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return m.ullTotalPhys / 1024**3
+        except Exception:
+            return 0
     try:
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1024**3
     except (ValueError, OSError, AttributeError):
@@ -576,7 +593,8 @@ class Brain:
         have_files = any(f.get("chunks") for f in library.folders())
         tool_list = [t.TOOL for n, t in self.tools.items()
                      if (n != "remember" or st["use_memory"]) and (n != "run_python" or allow_code)
-                     and (n != "search_my_files" or have_files)]
+                     and (n != "search_my_files" or have_files) and (n not in MAC_TOOLS or sys.platform == "darwin")
+                     and (n != "make_picture" or pictures.supported())]
         code_base, code_hint = None, None
         if mode == "code":  # coding helper: look at and change files in the chosen code folder
             try:

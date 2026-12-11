@@ -53,7 +53,26 @@ def weather(location):
         return ""
 
 
+WIN_TOAST = r"""
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
+$t = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+$x = $t.GetElementsByTagName('text'); $x.Item(0).AppendChild($t.CreateTextNode('Local AI')) > $null
+[Console]::InputEncoding = [Text.Encoding]::UTF8
+$x.Item(1).AppendChild($t.CreateTextNode([Console]::In.ReadToEnd())) > $null
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($t))
+"""
+
+
 def notify(text):
+    if sys.platform == "win32":
+        try:
+            p = subprocess.Popen(["powershell", "-NoProfile", "-Command", WIN_TOAST], stdin=subprocess.PIPE,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000)
+            p.stdin.write(text.encode("utf-8"))
+            p.stdin.close()
+        except Exception as e:
+            print("notify:", e)
     if sys.platform == "darwin":
         safe = text.replace("\\", "").replace('"', "'")
         subprocess.Popen(["osascript", "-e", f'display notification "{safe}" with title "Local AI"'],
