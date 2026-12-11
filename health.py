@@ -159,7 +159,7 @@ def check_voice_out(ctx):
         return _r("Reading aloud", "ok", "Using the computer's built-in voice.")
     if speech.ready():
         return _r("Reading aloud", "ok", "Natural voice is installed.")
-    return _r("Reading aloud", "warn", "Natural voice not downloaded yet (the Mac's voice is used instead).",
+    return _r("Reading aloud", "warn", "Natural voice not downloaded yet (the built-in voice is used instead).",
               "Settings › Voice › Download natural voices.")
     # (on Windows the built-in voice is used meanwhile)
 

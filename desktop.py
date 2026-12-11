@@ -314,4 +314,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("desktop", sys.modules[__name__])  # so the health check can find this module
     main()
